@@ -31,15 +31,9 @@
             "moor_type": "string",
             "nullable": true,
             "customConstraints": null,
-            "defaultConstraints": "UNIQUE",
-            "dialectAwareDefaultConstraints": {
-              "sqlite": "UNIQUE"
-            },
             "default_dart": null,
             "default_client_dart": null,
-            "dsl_features": [
-              "unique"
-            ]
+            "dsl_features": []
           },
           {
             "name": "owner_user_uuid",
@@ -185,6 +179,12 @@
         "constraints": [],
         "explicit_pk": [
           "local_id"
+        ],
+        "unique_keys": [
+          [
+            "owner_user_uuid",
+            "server_uuid"
+          ]
         ]
       }
     },
@@ -492,7 +492,7 @@
       "type": "index",
       "data": {
         "on": 0,
-        "name": "orders_owner_updated_idx",
+        "name": "orders_owner_created_idx",
         "sql": null,
         "unique": false,
         "columns": [
@@ -501,7 +501,7 @@
             "order_by": null
           },
           {
-            "column": "updated_at",
+            "column": "created_at",
             "order_by": null
           }
         ]
@@ -533,7 +533,7 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE TABLE IF NOT EXISTS \"orders\" (\"local_id\" TEXT NOT NULL, \"server_uuid\" TEXT NULL UNIQUE, \"owner_user_uuid\" TEXT NOT NULL, \"status\" TEXT NOT NULL, \"customer_uuid\" TEXT NOT NULL, \"customer_name\" TEXT NOT NULL, \"customer_document\" TEXT NULL, \"seller_uuid\" TEXT NULL, \"seller_name\" TEXT NULL, \"notes\" TEXT NULL, \"total_cents\" INTEGER NOT NULL, \"version\" INTEGER NULL, \"created_at\" TEXT NOT NULL, \"updated_at\" TEXT NOT NULL, \"items_loaded\" INTEGER NOT NULL DEFAULT 0 CHECK (\"items_loaded\" IN (0, 1)), PRIMARY KEY (\"local_id\"));"
+          "sql": "CREATE TABLE IF NOT EXISTS \"orders\" (\"local_id\" TEXT NOT NULL, \"server_uuid\" TEXT NULL, \"owner_user_uuid\" TEXT NOT NULL, \"status\" TEXT NOT NULL, \"customer_uuid\" TEXT NOT NULL, \"customer_name\" TEXT NOT NULL, \"customer_document\" TEXT NULL, \"seller_uuid\" TEXT NULL, \"seller_name\" TEXT NULL, \"notes\" TEXT NULL, \"total_cents\" INTEGER NOT NULL, \"version\" INTEGER NULL, \"created_at\" TEXT NOT NULL, \"updated_at\" TEXT NOT NULL, \"items_loaded\" INTEGER NOT NULL DEFAULT 0 CHECK (\"items_loaded\" IN (0, 1)), PRIMARY KEY (\"local_id\"), UNIQUE (\"owner_user_uuid\", \"server_uuid\"));"
         }
       ]
     },
@@ -565,11 +565,11 @@
       ]
     },
     {
-      "name": "orders_owner_updated_idx",
+      "name": "orders_owner_created_idx",
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE INDEX orders_owner_updated_idx ON orders (owner_user_uuid, updated_at)"
+          "sql": "CREATE INDEX orders_owner_created_idx ON orders (owner_user_uuid, created_at)"
         }
       ]
     },

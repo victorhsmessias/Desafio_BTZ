@@ -7,6 +7,11 @@ import '../../../features/orders/domain/order_status.dart';
 /// `local_id` é o uuid do app; `server_uuid` e `version` só existem depois
 /// de sincronizar. Dinheiro em centavos.
 ///
+/// O cache é separado por usuário (`owner_user_uuid` é quem está logado, não
+/// o vendedor do pedido): o admin e o vendedor podem ter, no mesmo aparelho,
+/// uma linha cada para o mesmo pedido do servidor. Por isso o `server_uuid`
+/// é único por dono, não no banco inteiro.
+///
 /// Regras para quem grava aqui:
 /// - Upsert com `insertOnConflictUpdate` / `DoUpdate`, nunca
 ///   `InsertMode.insertOrReplace`: o REPLACE apaga a linha antes de regravar e
@@ -14,10 +19,13 @@ import '../../../features/orders/domain/order_status.dart';
 /// - Datas sempre em UTC (`.toUtc()`) antes de gravar: em modo texto o drift
 ///   guarda o fuso, e misturar local com UTC quebra a ordenação por data.
 @DataClassName('OrderRow')
-@TableIndex(name: 'orders_owner_updated_idx', columns: {#ownerUserUuid, #updatedAt})
+@TableIndex(
+  name: 'orders_owner_created_idx',
+  columns: {#ownerUserUuid, #createdAt},
+)
 class Orders extends Table {
   TextColumn get localId => text()();
-  TextColumn get serverUuid => text().nullable().unique()();
+  TextColumn get serverUuid => text().nullable()();
   TextColumn get ownerUserUuid => text()();
   TextColumn get status => textEnum<OrderStatus>()();
   TextColumn get customerUuid => text()();
@@ -34,4 +42,9 @@ class Orders extends Table {
 
   @override
   Set<Column<Object>> get primaryKey => {localId};
+
+  @override
+  List<Set<Column<Object>>> get uniqueKeys => [
+    {ownerUserUuid, serverUuid},
+  ];
 }

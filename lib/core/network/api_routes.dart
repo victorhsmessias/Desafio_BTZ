@@ -15,6 +15,12 @@ abstract final class ApiRoutes {
   static const me = '/auth/me';
   static const logout = '/auth/logout';
   static const candidate = '/candidate';
+  static const customers = '/candidate/customers';
+  static const products = '/candidate/products';
+  static const orders = '/orders';
+
+  /// `/orders/{uuid}`.
+  static String order(String uuid) => '$orders/${Uri.encodeComponent(uuid)}';
 
   /// Modo de autenticação da rota [path] (relativo à `baseUrl`).
   ///

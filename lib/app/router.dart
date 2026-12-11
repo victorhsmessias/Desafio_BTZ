@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../features/auth/presentation/login_page.dart';
 import '../features/auth/presentation/session_notifier.dart';
+import '../features/orders/presentation/order_detail_page.dart';
 import '../features/orders/presentation/orders_page.dart';
 import 'splash_page.dart';
 
@@ -11,6 +12,11 @@ abstract final class AppRoutes {
   static const splash = '/carregando';
   static const login = '/login';
   static const home = '/';
+  static const orderDetail = '/pedidos/:localId';
+
+  /// `/pedidos/{localId}`.
+  static String orderDetailPath(String localId) =>
+      '/pedidos/${Uri.encodeComponent(localId)}';
 }
 
 /// Para onde ir conforme a sessão: lendo → abertura; sem sessão → login;
@@ -53,6 +59,11 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: AppRoutes.home,
         builder: (context, state) => const OrdersPage(),
+      ),
+      GoRoute(
+        path: AppRoutes.orderDetail,
+        builder: (context, state) =>
+            OrderDetailPage(localId: state.pathParameters['localId']!),
       ),
     ],
   );

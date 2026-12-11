@@ -1,18 +1,35 @@
+import 'package:drift/drift.dart' show DatabaseConnection;
+import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:pedidos_em_campo/app/app.dart';
+import 'package:pedidos_em_campo/core/database/app_database.dart';
+import 'package:pedidos_em_campo/core/database/database_provider.dart';
 import 'package:pedidos_em_campo/core/network/api_config.dart';
+import 'package:pedidos_em_campo/core/network/api_envelope.dart';
 import 'package:pedidos_em_campo/core/network/auth_events.dart';
 import 'package:pedidos_em_campo/core/storage/secure_storage.dart';
 import 'package:pedidos_em_campo/core/utils/clock.dart';
 import 'package:pedidos_em_campo/features/auth/data/auth_api.dart';
 import 'package:pedidos_em_campo/features/auth/domain/auth_user.dart';
+import 'package:pedidos_em_campo/features/catalog/data/catalog_api.dart';
+import 'package:pedidos_em_campo/features/catalog/domain/customer.dart';
+import 'package:pedidos_em_campo/features/catalog/domain/product.dart';
+import 'package:pedidos_em_campo/features/orders/data/models/order_dto.dart';
+import 'package:pedidos_em_campo/features/orders/data/orders_api.dart';
+import 'package:pedidos_em_campo/features/orders/domain/order_status.dart';
 
 import 'helpers/in_memory_store.dart';
 
 class _MockAuthApi extends Mock implements AuthApi {}
+
+class _MockOrdersApi extends Mock implements OrdersApi {}
+
+class _MockCatalogApi extends Mock implements CatalogApi {}
+
+const _emptyMeta = PageMeta(currentPage: 1, perPage: 20, total: 0, lastPage: 1);
 
 const _userJson =
     '{"uuid":"u-1","name":"Bia Vendedora","email":"bia@teste.com","type":"seller"}';
@@ -20,10 +37,39 @@ const _userJson =
 void main() {
   final now = DateTime.utc(2026, 12, 11, 12);
   late _MockAuthApi api;
+  late _MockOrdersApi ordersApi;
+  late _MockCatalogApi catalogApi;
+  late AppDatabase db;
   late InMemoryStore storage;
+
+  setUpAll(() => registerFallbackValue(OrderStatus.draft));
 
   setUp(() {
     api = _MockAuthApi();
+    ordersApi = _MockOrdersApi();
+    catalogApi = _MockCatalogApi();
+    db = AppDatabase(
+      DatabaseConnection(
+        NativeDatabase.memory(),
+        closeStreamsSynchronously: true,
+      ),
+    );
+    addTearDown(db.close);
+    when(
+      () => ordersApi.list(
+        page: any(named: 'page'),
+        perPage: any(named: 'perPage'),
+        status: any(named: 'status'),
+      ),
+    ).thenAnswer(
+      (_) async => const Paged<OrderDto>(items: [], meta: _emptyMeta),
+    );
+    when(() => catalogApi.customers(page: any(named: 'page'))).thenAnswer(
+      (_) async => const Paged<Customer>(items: [], meta: _emptyMeta),
+    );
+    when(() => catalogApi.products(page: any(named: 'page'))).thenAnswer(
+      (_) async => const Paged<Product>(items: [], meta: _emptyMeta),
+    );
     storage = InMemoryStore();
     when(() => api.me()).thenAnswer(
       (_) async => const AuthUser(
@@ -41,57 +87,83 @@ void main() {
       ProviderScope(
         overrides: [
           apiConfigProvider.overrideWithValue(
-            const ApiConfig(baseUrl: 'https://api.test/api/v1', apiKey: 'chave'),
+            const ApiConfig(
+              baseUrl: 'https://api.test/api/v1',
+              apiKey: 'chave',
+            ),
           ),
           secureStorageProvider.overrideWithValue(storage),
           authApiProvider.overrideWithValue(api),
+          ordersApiProvider.overrideWithValue(ordersApi),
+          catalogApiProvider.overrideWithValue(catalogApi),
+          appDatabaseProvider.overrideWithValue(db),
           clockProvider.overrideWithValue(() => now),
         ],
         child: const App(),
       ),
     );
     await tester.pumpAndSettle();
+    // Desmonta o app e deixa o drift fechar as streams (ele usa um timer de
+    // 0 ms) antes da checagem de timers pendentes do flutter_test.
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(Duration.zero);
+    });
     return ProviderScope.containerOf(tester.element(find.byType(App)));
+  }
+
+  /// Abre o menu do avatar e toca em "Sair".
+  Future<void> logout(WidgetTester tester) async {
+    await tester.tap(find.byTooltip('Conta de Bia Vendedora'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sair'));
+    await tester.pumpAndSettle();
   }
 
   void saveSession() {
     storage.values[StorageKeys.authToken] = 'tok';
-    storage.values[StorageKeys.authExpiresAt] =
-        now.add(const Duration(hours: 3)).toIso8601String();
+    storage.values[StorageKeys.authExpiresAt] = now
+        .add(const Duration(hours: 3))
+        .toIso8601String();
     storage.values[StorageKeys.authUser] = _userJson;
   }
 
   testWidgets('sem sessão abre no login', (tester) async {
     await pumpApp(tester);
 
-    expect(find.text('Acesse com o e-mail e a senha da sua conta.'), findsOneWidget);
+    expect(
+      find.text('Acesse com o e-mail e a senha da sua conta.'),
+      findsOneWidget,
+    );
   });
 
-  testWidgets('com sessão abre na home com o nome do usuário', (tester) async {
+  testWidgets('com sessão abre na lista de pedidos do vendedor', (
+    tester,
+  ) async {
     saveSession();
     await pumpApp(tester);
 
-    expect(find.text('Olá, Bia'), findsOneWidget);
-    expect(find.textContaining('Vendedor'), findsOneWidget);
+    expect(find.text('Meus pedidos'), findsOneWidget);
+    expect(find.text('BV'), findsOneWidget);
+    expect(find.text('Nenhum pedido ainda'), findsOneWidget);
   });
 
   testWidgets('entrar com "lembrar", sair e o e-mail continua preenchido', (
     tester,
   ) async {
-    when(
-      () => api.login(email: 'bia@teste.com', password: 'senha123'),
-    ).thenAnswer(
-      (_) async => LoginResponse(
-        accessToken: 'tok',
-        expiresAt: now.add(const Duration(hours: 6)),
-        user: const AuthUser(
-          uuid: 'u-1',
-          name: 'Bia Vendedora',
-          email: 'bia@teste.com',
-          role: UserRole.seller,
-        ),
-      ),
-    );
+    when(() => api.login(email: 'bia@teste.com', password: 'senha123'))
+        .thenAnswer(
+          (_) async => LoginResponse(
+            accessToken: 'tok',
+            expiresAt: now.add(const Duration(hours: 6)),
+            user: const AuthUser(
+              uuid: 'u-1',
+              name: 'Bia Vendedora',
+              email: 'bia@teste.com',
+              role: UserRole.seller,
+            ),
+          ),
+        );
     await pumpApp(tester);
     final fields = find.byType(TextFormField);
 
@@ -99,10 +171,9 @@ void main() {
     await tester.enterText(fields.at(1), 'senha123');
     await tester.tap(find.widgetWithText(FilledButton, 'Entrar'));
     await tester.pumpAndSettle();
-    expect(find.text('Olá, Bia'), findsOneWidget);
+    expect(find.text('Meus pedidos'), findsOneWidget);
 
-    await tester.tap(find.widgetWithText(OutlinedButton, 'Sair'));
-    await tester.pumpAndSettle();
+    await logout(tester);
 
     expect(find.widgetWithText(TextFormField, 'bia@teste.com'), findsOneWidget);
   });
@@ -111,14 +182,18 @@ void main() {
     saveSession();
     await pumpApp(tester);
 
-    await tester.tap(find.widgetWithText(OutlinedButton, 'Sair'));
-    await tester.pumpAndSettle();
+    await logout(tester);
 
-    expect(find.text('Acesse com o e-mail e a senha da sua conta.'), findsOneWidget);
+    expect(
+      find.text('Acesse com o e-mail e a senha da sua conta.'),
+      findsOneWidget,
+    );
     expect(find.text('Sessão expirada'), findsNothing);
   });
 
-  testWidgets('401 E29 leva ao login com aviso de sessão expirada', (tester) async {
+  testWidgets('401 E29 leva ao login com aviso de sessão expirada', (
+    tester,
+  ) async {
     saveSession();
     final container = await pumpApp(tester);
 
