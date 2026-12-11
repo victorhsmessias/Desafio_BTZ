@@ -31,13 +31,6 @@ final apiConfigProvider = Provider<ApiConfig>(
   (ref) => const ApiConfig.fromEnvironment(),
 );
 
-/// Fornece a API key atual para o interceptor.
-///
-/// Fase 1: lê direto do `.env`. Fase 2: passa a ler do secure storage,
-/// para onde a chave é copiada no primeiro uso.
+/// Fornece a API key atual para o interceptor (ver `apiKeyReaderProvider`
+/// em `core/storage/api_key_store.dart`).
 typedef ApiKeyReader = Future<String?> Function();
-
-final apiKeyReaderProvider = Provider<ApiKeyReader>((ref) {
-  final config = ref.watch(apiConfigProvider);
-  return () async => config.hasApiKey ? config.apiKey.trim() : null;
-});

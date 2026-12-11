@@ -180,6 +180,29 @@ void main() {
     expect(error.toString(), 'ApiException(http, status: 409, message: Versão desatualizada.)');
   });
 
+  test('rejeição do próprio app (ApiException em error.error) é devolvida como está', () {
+    const cause = ApiException(kind: ApiErrorKind.http, statusCode: 401, message: 'Sessão expirada.');
+
+    for (final type in [DioExceptionType.unknown, DioExceptionType.cancel, DioExceptionType.badResponse]) {
+      final error = ApiException.fromDioException(
+        DioException(requestOptions: request, type: type, error: cause),
+      );
+      expect(identical(error, cause), isTrue, reason: '$type');
+    }
+  });
+
+  test('error.error que não é ApiException segue a regra pelo tipo', () {
+    final error = ApiException.fromDioException(
+      DioException(
+        requestOptions: request,
+        type: DioExceptionType.connectionError,
+        error: StateError('socket'),
+      ),
+    );
+
+    expect(error.kind, ApiErrorKind.network);
+  });
+
   test('cancelamento não é temporário', () {
     final cancelled = ApiException.fromDioException(
       DioException(requestOptions: request, type: DioExceptionType.cancel),

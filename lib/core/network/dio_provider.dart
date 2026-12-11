@@ -1,14 +1,23 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../storage/api_key_store.dart';
+import '../storage/auth_token_store.dart';
+import '../utils/clock.dart';
 import 'api_config.dart';
 import 'api_key_interceptor.dart';
+import 'auth_events.dart';
+import 'auth_interceptor.dart';
 
 /// Monta o cliente HTTP da API.
 ///
-/// Interceptors: `X-Api-Key` (fase 1). O bearer e o tratamento do 401 entram
-/// na fase 2.
-Dio createDio({required ApiConfig config, required ApiKeyReader readApiKey}) {
+/// Interceptors: `X-Api-Key` (lida do secure storage) e, se [auth] vier,
+/// o bearer com o tratamento do 401.
+Dio createDio({
+  required ApiConfig config,
+  required ApiKeyReader readApiKey,
+  AuthInterceptor? auth,
+}) {
   final dio = Dio(
     BaseOptions(
       baseUrl: config.baseUrl.trim(),
@@ -21,14 +30,21 @@ Dio createDio({required ApiConfig config, required ApiKeyReader readApiKey}) {
     ),
   );
   dio.interceptors.add(ApiKeyInterceptor(readApiKey));
+  if (auth != null) dio.interceptors.add(auth);
   return dio;
 }
 
 /// Cliente HTTP compartilhado. Só os repositórios e o `SyncEngine` usam.
 final dioProvider = Provider<Dio>((ref) {
+  final tokens = ref.watch(authTokenStoreProvider);
   final dio = createDio(
     config: ref.watch(apiConfigProvider),
     readApiKey: ref.watch(apiKeyReaderProvider),
+    auth: AuthInterceptor(
+      readToken: tokens.readToken,
+      clock: ref.watch(clockProvider),
+      events: ref.watch(authEventsProvider),
+    ),
   );
   ref.onDispose(dio.close);
   return dio;

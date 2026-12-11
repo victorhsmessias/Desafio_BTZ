@@ -31,6 +31,9 @@ class ApiException implements Exception {
   });
 
   factory ApiException.fromDioException(DioException error) {
+    // Rejeição feita pelo próprio app (ex.: token vencido antes da rede).
+    final cause = error.error;
+    if (cause is ApiException) return cause;
     switch (error.type) {
       case DioExceptionType.connectionTimeout:
       case DioExceptionType.sendTimeout:
@@ -49,10 +52,7 @@ class ApiException implements Exception {
         );
       case DioExceptionType.badCertificate:
       case DioExceptionType.unknown:
-        return ApiException(
-          kind: ApiErrorKind.unknown,
-          message: error.message,
-        );
+        return ApiException(kind: ApiErrorKind.unknown, message: error.message);
     }
   }
 

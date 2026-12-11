@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../features/auth/presentation/api_key_problem_notifier.dart';
 import 'router.dart';
 import 'theme/app_theme.dart';
 
@@ -11,6 +12,9 @@ class App extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Mantém o aviso de chave vivo desde a abertura, para não perder um E16
+    // emitido antes de alguma tela observá-lo.
+    ref.listen(apiKeyProblemProvider, (_, _) {});
     return MaterialApp.router(
       title: 'Pedidos em Campo',
       debugShowCheckedModeBanner: false,
