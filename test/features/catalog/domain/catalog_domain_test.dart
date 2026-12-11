@@ -18,7 +18,11 @@ void main() {
 
     test('lança FormatException para unidade desconhecida', () {
       for (final value in ['', 'LT', 'caixa']) {
-        expect(() => ProductUnit.fromApi(value), throwsFormatException, reason: value);
+        expect(
+          () => ProductUnit.fromApi(value),
+          throwsFormatException,
+          reason: value,
+        );
       }
     });
 

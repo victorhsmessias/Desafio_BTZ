@@ -31,53 +31,82 @@ void main() {
     expect(error.statusCode, 422);
     expect(error.isValidation, isTrue);
     expect(error.message, 'Os dados informados são inválidos.');
-    expect(error.fieldErrors['items.0.quantity'], ['A quantidade deve ser no máximo 9999.']);
+    expect(error.fieldErrors['items.0.quantity'], [
+      'A quantidade deve ser no máximo 9999.',
+    ]);
     expect(error.fieldErrors, hasLength(2));
     expect(error.isRetryable, isFalse);
   });
 
   test('409 e 401 sem errors', () {
     final conflict = ApiException.fromDioException(
-      badResponse(409, {'status': 409, 'message': 'Versão desatualizada.', 'errors': null}),
+      badResponse(409, {
+        'status': 409,
+        'message': 'Versão desatualizada.',
+        'errors': null,
+      }),
     );
     expect(conflict.isConflict, isTrue);
     expect(conflict.fieldErrors, isEmpty);
 
-    final unauthorized = ApiException.fromDioException(badResponse(401, {'status': 401}));
+    final unauthorized = ApiException.fromDioException(
+      badResponse(401, {'status': 401}),
+    );
     expect(unauthorized.isUnauthorized, isTrue);
     expect(unauthorized.message, isNull);
   });
 
   test('5xx e 429 são temporários', () {
-    expect(ApiException.fromDioException(badResponse(503, 'Service Unavailable')).isRetryable, isTrue);
-    expect(ApiException.fromDioException(badResponse(429, {'status': 429})).isRetryable, isTrue);
+    expect(
+      ApiException.fromDioException(badResponse(503, 'Service Unavailable'))
+          .isRetryable,
+      isTrue,
+    );
+    expect(
+      ApiException.fromDioException(badResponse(429, {'status': 429}))
+          .isRetryable,
+      isTrue,
+    );
   });
 
   test('timeout e falta de conexão', () {
     final timeout = ApiException.fromDioException(
-      DioException(requestOptions: request, type: DioExceptionType.receiveTimeout),
+      DioException(
+        requestOptions: request,
+        type: DioExceptionType.receiveTimeout,
+      ),
     );
     expect(timeout.kind, ApiErrorKind.timeout);
     expect(timeout.isRetryable, isTrue);
 
     final offline = ApiException.fromDioException(
-      DioException(requestOptions: request, type: DioExceptionType.connectionError),
+      DioException(
+        requestOptions: request,
+        type: DioExceptionType.connectionError,
+      ),
     );
     expect(offline.kind, ApiErrorKind.network);
     expect(offline.isRetryable, isTrue);
     expect(offline.statusCode, isNull);
   });
 
-  test('corpo que não é objeto vira erro http sem mensagem nem erros por campo', () {
-    for (final body in <Object?>['<html>Bad Gateway</html>', null, <dynamic>['x']]) {
-      final error = ApiException.fromDioException(badResponse(502, body));
-      expect(error.kind, ApiErrorKind.http, reason: '$body');
-      expect(error.statusCode, 502);
-      expect(error.message, isNull);
-      expect(error.fieldErrors, isEmpty);
-      expect(error.isServerError, isTrue);
-    }
-  });
+  test(
+    'corpo que não é objeto vira erro http sem mensagem nem erros por campo',
+    () {
+      for (final body in <Object?>[
+        '<html>Bad Gateway</html>',
+        null,
+        <dynamic>['x'],
+      ]) {
+        final error = ApiException.fromDioException(badResponse(502, body));
+        expect(error.kind, ApiErrorKind.http, reason: '$body');
+        expect(error.statusCode, 502);
+        expect(error.message, isNull);
+        expect(error.fieldErrors, isEmpty);
+        expect(error.isServerError, isTrue);
+      }
+    },
+  );
 
   test('errors com string simples vira lista de uma mensagem; outros tipos são ignorados', () {
     final error = ApiException.fromResponse(
@@ -102,7 +131,10 @@ void main() {
   test('errors como lista (fora do formato) não gera erros por campo', () {
     final error = ApiException.fromResponse(
       statusCode: 422,
-      data: {'message': 'Inválido.', 'errors': ['algo']},
+      data: {
+        'message': 'Inválido.',
+        'errors': ['algo'],
+      },
     );
 
     expect(error.fieldErrors, isEmpty);
@@ -113,7 +145,9 @@ void main() {
     final error = ApiException.fromResponse(
       statusCode: 422,
       data: {
-        'errors': {'customer_uuid': ['Cliente inválido.']},
+        'errors': {
+          'customer_uuid': ['Cliente inválido.'],
+        },
       },
     );
 
@@ -121,12 +155,19 @@ void main() {
   });
 
   test('mensagem vazia ou não textual vira null', () {
-    expect(ApiException.fromResponse(statusCode: 409, data: {'message': ''}).message, isNull);
-    expect(ApiException.fromResponse(statusCode: 409, data: {'message': 42}).message, isNull);
+    expect(
+      ApiException.fromResponse(statusCode: 409, data: {'message': ''}).message,
+      isNull,
+    );
+    expect(
+      ApiException.fromResponse(statusCode: 409, data: {'message': 42}).message,
+      isNull,
+    );
   });
 
   test('flags por status HTTP', () {
-    ApiException withStatus(int status) => ApiException.fromResponse(statusCode: status);
+    ApiException withStatus(int status) =>
+        ApiException.fromResponse(statusCode: status);
 
     expect(withStatus(403).isForbidden, isTrue);
     expect(withStatus(404).isNotFound, isTrue);
@@ -146,14 +187,19 @@ void main() {
       DioExceptionType.receiveTimeout,
       DioExceptionType.transformTimeout,
     ]) {
-      final error = ApiException.fromDioException(DioException(requestOptions: request, type: type));
+      final error = ApiException.fromDioException(
+        DioException(requestOptions: request, type: type),
+      );
       expect(error.kind, ApiErrorKind.timeout, reason: '$type');
       expect(error.isRetryable, isTrue);
     }
   });
 
   test('certificado inválido e erro desconhecido viram unknown e não são temporários', () {
-    for (final type in [DioExceptionType.badCertificate, DioExceptionType.unknown]) {
+    for (final type in [
+      DioExceptionType.badCertificate,
+      DioExceptionType.unknown,
+    ]) {
       final error = ApiException.fromDioException(
         DioException(requestOptions: request, type: type, message: 'falhou'),
       );
@@ -175,15 +221,29 @@ void main() {
   });
 
   test('toString resume tipo, status e mensagem', () {
-    final error = ApiException.fromResponse(statusCode: 409, data: {'message': 'Versão desatualizada.'});
+    final error = ApiException.fromResponse(
+      statusCode: 409,
+      data: {'message': 'Versão desatualizada.'},
+    );
 
-    expect(error.toString(), 'ApiException(http, status: 409, message: Versão desatualizada.)');
+    expect(
+      error.toString(),
+      'ApiException(http, status: 409, message: Versão desatualizada.)',
+    );
   });
 
   test('rejeição do próprio app (ApiException em error.error) é devolvida como está', () {
-    const cause = ApiException(kind: ApiErrorKind.http, statusCode: 401, message: 'Sessão expirada.');
+    const cause = ApiException(
+      kind: ApiErrorKind.http,
+      statusCode: 401,
+      message: 'Sessão expirada.',
+    );
 
-    for (final type in [DioExceptionType.unknown, DioExceptionType.cancel, DioExceptionType.badResponse]) {
+    for (final type in [
+      DioExceptionType.unknown,
+      DioExceptionType.cancel,
+      DioExceptionType.badResponse,
+    ]) {
       final error = ApiException.fromDioException(
         DioException(requestOptions: request, type: type, error: cause),
       );

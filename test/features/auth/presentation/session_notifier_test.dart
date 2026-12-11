@@ -60,8 +60,9 @@ void main() {
 
   void saveSession({Duration validFor = const Duration(hours: 3)}) {
     storage.values[StorageKeys.authToken] = 'tok';
-    storage.values[StorageKeys.authExpiresAt] =
-        now.add(validFor).toIso8601String();
+    storage.values[StorageKeys.authExpiresAt] = now
+        .add(validFor)
+        .toIso8601String();
     storage.values[StorageKeys.authUser] = _userJson;
   }
 
@@ -86,7 +87,8 @@ void main() {
 
     test('abre logado mesmo offline', () async {
       saveSession();
-      when(() => api.me()).thenThrow(const ApiException(kind: ApiErrorKind.network));
+      when(() => api.me())
+          .thenThrow(const ApiException(kind: ApiErrorKind.network));
       final c = container();
 
       await c.read(sessionProvider.future);
@@ -113,24 +115,29 @@ void main() {
       storage.values[StorageKeys.rememberedEmail] = 'bia@teste.com';
       final db = AppDatabase(NativeDatabase.memory());
       addTearDown(db.close);
-      await db.into(db.customers).insert(
-        CustomersCompanion.insert(
-          uuid: 'c-1',
-          name: 'Mercado',
-          document: '11222333000181',
-          city: 'São Paulo',
-          state: 'SP',
-          cachedAt: now,
-          phone: const Value(null),
-        ),
-      );
+      await db
+          .into(db.customers)
+          .insert(
+            CustomersCompanion.insert(
+              uuid: 'c-1',
+              name: 'Mercado',
+              document: '11222333000181',
+              city: 'São Paulo',
+              state: 'SP',
+              cachedAt: now,
+              phone: const Value(null),
+            ),
+          );
       final c = container();
       await c.read(sessionProvider.future);
 
       c.read(authEventsProvider).emit(AuthFailure.sessionExpired);
       await pumpEventQueue();
 
-      expect(c.read(sessionProvider).value, const Unauthenticated(expired: true));
+      expect(
+        c.read(sessionProvider).value,
+        const Unauthenticated(expired: true),
+      );
       expect(storage.values.containsKey(StorageKeys.authToken), isFalse);
       expect(storage.values.containsKey(StorageKeys.authExpiresAt), isFalse);
       expect(storage.values[StorageKeys.authUser], _userJson);
@@ -169,34 +176,45 @@ void main() {
     const wait = Duration(milliseconds: 250);
     final soon = StoredToken.expirySkew + shortly;
 
-    test('sessão restaurada que vence vira Unauthenticated(expired: true)', () async {
-      saveSession(validFor: soon);
-      final c = container();
+    test(
+      'sessão restaurada que vence vira Unauthenticated(expired: true)',
+      () async {
+        saveSession(validFor: soon);
+        final c = container();
 
-      expect(await c.read(sessionProvider.future), isA<Authenticated>());
+        expect(await c.read(sessionProvider.future), isA<Authenticated>());
 
-      await Future<void>.delayed(wait);
+        await Future<void>.delayed(wait);
 
-      expect(c.read(sessionProvider).value, const Unauthenticated(expired: true));
-      expect(c.read(currentUserProvider), isNull);
-    });
+        expect(
+          c.read(sessionProvider).value,
+          const Unauthenticated(expired: true),
+        );
+        expect(c.read(currentUserProvider), isNull);
+      },
+    );
 
-    test('ao vencer apaga só o token; usuário e e-mail lembrado ficam', () async {
-      saveSession(validFor: soon);
-      storage.values[StorageKeys.rememberedEmail] = 'bia@teste.com';
-      final c = container();
-      await c.read(sessionProvider.future);
+    test(
+      'ao vencer apaga só o token; usuário e e-mail lembrado ficam',
+      () async {
+        saveSession(validFor: soon);
+        storage.values[StorageKeys.rememberedEmail] = 'bia@teste.com';
+        final c = container();
+        await c.read(sessionProvider.future);
 
-      await Future<void>.delayed(wait);
+        await Future<void>.delayed(wait);
 
-      expect(storage.values.containsKey(StorageKeys.authToken), isFalse);
-      expect(storage.values.containsKey(StorageKeys.authExpiresAt), isFalse);
-      expect(storage.values[StorageKeys.authUser], _userJson);
-      expect(storage.values[StorageKeys.rememberedEmail], 'bia@teste.com');
-    });
+        expect(storage.values.containsKey(StorageKeys.authToken), isFalse);
+        expect(storage.values.containsKey(StorageKeys.authExpiresAt), isFalse);
+        expect(storage.values[StorageKeys.authUser], _userJson);
+        expect(storage.values[StorageKeys.rememberedEmail], 'bia@teste.com');
+      },
+    );
 
     test('antes do vencimento continua autenticado', () async {
-      saveSession(validFor: StoredToken.expirySkew + const Duration(seconds: 30));
+      saveSession(
+        validFor: StoredToken.expirySkew + const Duration(seconds: 30),
+      );
       final c = container();
       await c.read(sessionProvider.future);
 
@@ -210,14 +228,17 @@ void main() {
       final c = container();
       await c.read(sessionProvider.future);
 
-      c.read(sessionProvider.notifier).signedIn(
-        AuthSession(user: _user, expiresAt: now.add(soon)),
-      );
+      c
+          .read(sessionProvider.notifier)
+          .signedIn(AuthSession(user: _user, expiresAt: now.add(soon)));
       expect(c.read(sessionProvider).value, isA<Authenticated>());
 
       await Future<void>.delayed(wait);
 
-      expect(c.read(sessionProvider).value, const Unauthenticated(expired: true));
+      expect(
+        c.read(sessionProvider).value,
+        const Unauthenticated(expired: true),
+      );
     });
 
     test('novo login substitui o timer da sessão anterior', () async {
@@ -225,9 +246,14 @@ void main() {
       final c = container();
       await c.read(sessionProvider.future);
 
-      c.read(sessionProvider.notifier).signedIn(
-        AuthSession(user: _user, expiresAt: now.add(const Duration(hours: 6))),
-      );
+      c
+          .read(sessionProvider.notifier)
+          .signedIn(
+            AuthSession(
+              user: _user,
+              expiresAt: now.add(const Duration(hours: 6)),
+            ),
+          );
       await Future<void>.delayed(wait);
 
       expect(c.read(sessionProvider).value, isA<Authenticated>());
@@ -247,26 +273,29 @@ void main() {
   });
 
   group('SessionNotifier — conferência com /auth/me', () {
-    test('usuário atualizado no servidor substitui o guardado na sessão', () async {
-      const renamed = AuthUser(
-        uuid: 'u-1',
-        name: 'Bia Souza',
-        email: 'bia@teste.com',
-        role: UserRole.seller,
-      );
-      when(() => api.me()).thenAnswer((_) async => renamed);
-      saveSession();
-      final c = container();
+    test(
+      'usuário atualizado no servidor substitui o guardado na sessão',
+      () async {
+        const renamed = AuthUser(
+          uuid: 'u-1',
+          name: 'Bia Souza',
+          email: 'bia@teste.com',
+          role: UserRole.seller,
+        );
+        when(() => api.me()).thenAnswer((_) async => renamed);
+        saveSession();
+        final c = container();
 
-      await c.read(sessionProvider.future);
-      await pumpEventQueue();
+        await c.read(sessionProvider.future);
+        await pumpEventQueue();
 
-      expect(c.read(currentUserProvider), renamed);
-      expect(
-        (c.read(sessionProvider).value! as Authenticated).session.expiresAt,
-        now.add(const Duration(hours: 3)),
-      );
-    });
+        expect(c.read(currentUserProvider), renamed);
+        expect(
+          (c.read(sessionProvider).value! as Authenticated).session.expiresAt,
+          now.add(const Duration(hours: 3)),
+        );
+      },
+    );
 
     test('resposta do /auth/me depois de sair não reabre a sessão', () async {
       final pending = Completer<AuthUser>();
@@ -309,11 +338,13 @@ void main() {
       final c = container();
       await c.read(sessionProvider.future);
 
-      final future = c.read(loginProvider.notifier).submit(
-        email: 'bia@teste.com',
-        password: 'senha123',
-        rememberEmail: false,
-      );
+      final future = c
+          .read(loginProvider.notifier)
+          .submit(
+            email: 'bia@teste.com',
+            password: 'senha123',
+            rememberEmail: false,
+          );
       expect(c.read(loginProvider).submitting, isTrue);
 
       expect(await future, isTrue);
@@ -322,28 +353,34 @@ void main() {
       expect(
         c.read(sessionProvider).value,
         Authenticated(
-          AuthSession(user: _user, expiresAt: now.add(const Duration(hours: 6))),
+          AuthSession(
+            user: _user,
+            expiresAt: now.add(const Duration(hours: 6)),
+          ),
         ),
       );
       expect(c.read(currentUserProvider), _user);
     });
 
     test('falha guarda o erro e mantém deslogado', () async {
-      when(() => api.login(email: any(named: 'email'), password: any(named: 'password')))
-          .thenThrow(
-            const ApiException(kind: ApiErrorKind.http, statusCode: 429),
-          );
+      when(
+        () => api.login(
+          email: any(named: 'email'),
+          password: any(named: 'password'),
+        ),
+      ).thenThrow(const ApiException(kind: ApiErrorKind.http, statusCode: 429));
       final c = container();
       await c.read(sessionProvider.future);
 
-      final ok = await c.read(loginProvider.notifier).submit(
-        email: 'bia@teste.com',
-        password: 'x',
-        rememberEmail: true,
-      );
+      final ok = await c
+          .read(loginProvider.notifier)
+          .submit(email: 'bia@teste.com', password: 'x', rememberEmail: true);
 
       expect(ok, isFalse);
-      expect(c.read(loginProvider).failure?.kind, LoginFailureKind.tooManyAttempts);
+      expect(
+        c.read(loginProvider).failure?.kind,
+        LoginFailureKind.tooManyAttempts,
+      );
       expect(c.read(sessionProvider).value, const Unauthenticated());
 
       c.read(loginProvider.notifier).clearFailure();
@@ -351,20 +388,28 @@ void main() {
     });
 
     test('chave inválida no login liga o aviso de chave', () async {
-      const unauthorized = ApiException(kind: ApiErrorKind.http, statusCode: 401);
-      when(() => api.login(email: any(named: 'email'), password: any(named: 'password')))
-          .thenThrow(unauthorized);
+      const unauthorized = ApiException(
+        kind: ApiErrorKind.http,
+        statusCode: 401,
+      );
+      when(
+        () => api.login(
+          email: any(named: 'email'),
+          password: any(named: 'password'),
+        ),
+      ).thenThrow(unauthorized);
       when(() => api.checkApiKey()).thenThrow(unauthorized);
       final c = container();
       await c.read(sessionProvider.future);
 
-      await c.read(loginProvider.notifier).submit(
-        email: 'bia@teste.com',
-        password: 'x',
-        rememberEmail: true,
-      );
+      await c
+          .read(loginProvider.notifier)
+          .submit(email: 'bia@teste.com', password: 'x', rememberEmail: true);
 
-      expect(c.read(loginProvider).failure?.kind, LoginFailureKind.invalidApiKey);
+      expect(
+        c.read(loginProvider).failure?.kind,
+        LoginFailureKind.invalidApiKey,
+      );
       expect(c.read(apiKeyProblemProvider), isTrue);
     });
   });

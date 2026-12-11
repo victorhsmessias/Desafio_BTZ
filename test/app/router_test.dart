@@ -68,4 +68,9 @@ void main() {
       expect(sessionRedirect(authenticated, '/pedidos/abc'), isNull);
     });
   });
+
+  test('caminho do detalhe do pedido', () {
+    expect(AppRoutes.orderDetailPath('abc-123'), '/pedidos/abc-123');
+    expect(AppRoutes.orderDetailPath('a/b'), '/pedidos/a%2Fb');
+  });
 }

@@ -20,19 +20,22 @@ void main() {
     expect(product.active, isFalse);
   });
 
-  test('produto sem "active" é considerado ativo e unidade minúscula é aceita', () {
-    final product = ProductDto.fromJson({
-      'uuid': 'prod-2',
-      'sku': 'ACUC-1',
-      'name': 'Açúcar 1kg',
-      'unit': 'kg',
-      'price': '13.05',
-    });
+  test(
+    'produto sem "active" é considerado ativo e unidade minúscula é aceita',
+    () {
+      final product = ProductDto.fromJson({
+        'uuid': 'prod-2',
+        'sku': 'ACUC-1',
+        'name': 'Açúcar 1kg',
+        'unit': 'kg',
+        'price': '13.05',
+      });
 
-    expect(product.active, isTrue);
-    expect(product.unit, ProductUnit.kg);
-    expect(product.priceCents, 1305);
-  });
+      expect(product.active, isTrue);
+      expect(product.unit, ProductUnit.kg);
+      expect(product.priceCents, 1305);
+    },
+  );
 
   test('produto com preço inválido falha na borda', () {
     expect(

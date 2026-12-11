@@ -27,7 +27,10 @@ void main() {
         token.isExpiredAt(expiresAt.subtract(const Duration(minutes: 1))),
         isTrue,
       );
-      expect(token.isExpiredAt(expiresAt.add(const Duration(hours: 1))), isTrue);
+      expect(
+        token.isExpiredAt(expiresAt.add(const Duration(hours: 1))),
+        isTrue,
+      );
     });
 
     test('toString não expõe o token', () {
@@ -45,52 +48,64 @@ void main() {
 
       expect(read?.token, '12|abc');
       expect(read?.expiresAt, expiresAt);
-      expect(storage.values[StorageKeys.authExpiresAt], '2026-12-11T18:30:00.000Z');
+      expect(
+        storage.values[StorageKeys.authExpiresAt],
+        '2026-12-11T18:30:00.000Z',
+      );
     });
 
-    test('expires_at com fuso (-03:00) é guardado em UTC sem mudar o instante', () async {
-      final expiresAt = DateTime.parse('2026-12-03T20:30:00-03:00');
+    test(
+      'expires_at com fuso (-03:00) é guardado em UTC sem mudar o instante',
+      () async {
+        final expiresAt = DateTime.parse('2026-12-03T20:30:00-03:00');
 
-      await store.saveToken(StoredToken(token: 'tok', expiresAt: expiresAt));
-      final read = await store.readToken();
+        await store.saveToken(StoredToken(token: 'tok', expiresAt: expiresAt));
+        final read = await store.readToken();
 
-      expect(read?.expiresAt.isAtSameMomentAs(expiresAt), isTrue);
-      expect(read?.expiresAt, DateTime.utc(2026, 12, 3, 23, 30));
-    });
+        expect(read?.expiresAt.isAtSameMomentAs(expiresAt), isTrue);
+        expect(read?.expiresAt, DateTime.utc(2026, 12, 3, 23, 30));
+      },
+    );
 
     test('sem nada guardado devolve null', () async {
       expect(await store.readToken(), isNull);
     });
 
-    test('token sem expires_at, expires_at inválido ou token vazio devolve null', () async {
-      storage.values[StorageKeys.authToken] = 'tok';
-      expect(await store.readToken(), isNull);
+    test(
+      'token sem expires_at, expires_at inválido ou token vazio devolve null',
+      () async {
+        storage.values[StorageKeys.authToken] = 'tok';
+        expect(await store.readToken(), isNull);
 
-      storage.values[StorageKeys.authExpiresAt] = 'não é data';
-      expect(await store.readToken(), isNull);
+        storage.values[StorageKeys.authExpiresAt] = 'não é data';
+        expect(await store.readToken(), isNull);
 
-      storage.values[StorageKeys.authExpiresAt] = '2026-12-11T18:00:00Z';
-      storage.values[StorageKeys.authToken] = '';
-      expect(await store.readToken(), isNull);
-    });
+        storage.values[StorageKeys.authExpiresAt] = '2026-12-11T18:00:00Z';
+        storage.values[StorageKeys.authToken] = '';
+        expect(await store.readToken(), isNull);
+      },
+    );
 
-    test('clearToken apaga só token e expires_at; usuário e e-mail ficam', () async {
-      await store.saveToken(
-        StoredToken(token: 'tok', expiresAt: DateTime.utc(2026, 12, 11, 18)),
-      );
-      await store.saveUserJson('{"uuid":"u-1"}');
-      await store.saveRememberedEmail('bia@teste.com');
-      storage.values[StorageKeys.apiKey] = 'chave';
+    test(
+      'clearToken apaga só token e expires_at; usuário e e-mail ficam',
+      () async {
+        await store.saveToken(
+          StoredToken(token: 'tok', expiresAt: DateTime.utc(2026, 12, 11, 18)),
+        );
+        await store.saveUserJson('{"uuid":"u-1"}');
+        await store.saveRememberedEmail('bia@teste.com');
+        storage.values[StorageKeys.apiKey] = 'chave';
 
-      await store.clearToken();
+        await store.clearToken();
 
-      expect(await store.readToken(), isNull);
-      expect(storage.values.containsKey(StorageKeys.authToken), isFalse);
-      expect(storage.values.containsKey(StorageKeys.authExpiresAt), isFalse);
-      expect(await store.readUserJson(), '{"uuid":"u-1"}');
-      expect(await store.readRememberedEmail(), 'bia@teste.com');
-      expect(storage.values[StorageKeys.apiKey], 'chave');
-    });
+        expect(await store.readToken(), isNull);
+        expect(storage.values.containsKey(StorageKeys.authToken), isFalse);
+        expect(storage.values.containsKey(StorageKeys.authExpiresAt), isFalse);
+        expect(await store.readUserJson(), '{"uuid":"u-1"}');
+        expect(await store.readRememberedEmail(), 'bia@teste.com');
+        expect(storage.values[StorageKeys.apiKey], 'chave');
+      },
+    );
 
     test('clearUser apaga só o usuário', () async {
       await store.saveToken(

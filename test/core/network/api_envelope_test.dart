@@ -28,13 +28,21 @@ void main() {
         {'data': null},
         {'status': 200},
       ]) {
-        expect(() => ApiEnvelope.dataObject(body), throwsFormatException, reason: '$body');
+        expect(
+          () => ApiEnvelope.dataObject(body),
+          throwsFormatException,
+          reason: '$body',
+        );
       }
     });
 
     test('lança FormatException quando o corpo não é um objeto', () {
       for (final body in <Object?>[null, 'Service Unavailable', <dynamic>[]]) {
-        expect(() => ApiEnvelope.dataObject(body), throwsFormatException, reason: '$body');
+        expect(
+          () => ApiEnvelope.dataObject(body),
+          throwsFormatException,
+          reason: '$body',
+        );
       }
     });
   });
@@ -102,7 +110,10 @@ void main() {
 
     test('lança FormatException quando o corpo não é um objeto', () {
       expect(() => ApiEnvelope.page(null, nameOf), throwsFormatException);
-      expect(() => ApiEnvelope.page(<dynamic>[], nameOf), throwsFormatException);
+      expect(
+        () => ApiEnvelope.page(<dynamic>[], nameOf),
+        throwsFormatException,
+      );
     });
 
     test('meta incompleto ou item que não é objeto vira FormatException', () {

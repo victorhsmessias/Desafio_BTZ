@@ -29,7 +29,6 @@ class $OrdersTable extends Orders with TableInfo<$OrdersTable, OrderRow> {
     true,
     type: DriftSqlType.string,
     requiredDuringInsert: false,
-    defaultConstraints: GeneratedColumn.constraintIsAlways('UNIQUE'),
   );
   static const VerificationMeta _ownerUserUuidMeta = const VerificationMeta(
     'ownerUserUuid',
@@ -322,6 +321,10 @@ class $OrdersTable extends Orders with TableInfo<$OrdersTable, OrderRow> {
 
   @override
   Set<GeneratedColumn> get $primaryKey => {localId};
+  @override
+  List<Set<GeneratedColumn>> get uniqueKeys => [
+    {ownerUserUuid, serverUuid},
+  ];
   @override
   OrderRow map(Map<String, dynamic> data, {String? tablePrefix}) {
     final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
@@ -2343,9 +2346,9 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $OrderItemsTable orderItems = $OrderItemsTable(this);
   late final $CustomersTable customers = $CustomersTable(this);
   late final $ProductsTable products = $ProductsTable(this);
-  late final Index ordersOwnerUpdatedIdx = Index(
-    'orders_owner_updated_idx',
-    'CREATE INDEX orders_owner_updated_idx ON orders (owner_user_uuid, updated_at)',
+  late final Index ordersOwnerCreatedIdx = Index(
+    'orders_owner_created_idx',
+    'CREATE INDEX orders_owner_created_idx ON orders (owner_user_uuid, created_at)',
   );
   late final Index orderItemsOrderIdx = Index(
     'order_items_order_idx',
@@ -2360,7 +2363,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     orderItems,
     customers,
     products,
-    ordersOwnerUpdatedIdx,
+    ordersOwnerCreatedIdx,
     orderItemsOrderIdx,
   ];
   @override

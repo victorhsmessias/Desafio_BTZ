@@ -39,7 +39,9 @@ void main() {
   }
 
   Finder field(String label) => find.descendant(
-    of: find.ancestor(of: find.text(label), matching: find.byType(Column)).first,
+    of: find
+        .ancestor(of: find.text(label), matching: find.byType(Column))
+        .first,
     matching: find.byType(TextFormField),
   );
 
@@ -51,7 +53,10 @@ void main() {
 
   void loginThrows(ApiException error) {
     when(
-      () => api.login(email: any(named: 'email'), password: any(named: 'password')),
+      () => api.login(
+        email: any(named: 'email'),
+        password: any(named: 'password'),
+      ),
     ).thenThrow(error);
   }
 
@@ -61,7 +66,10 @@ void main() {
     expect(find.text('Pedidos em Campo'), findsOneWidget);
     expect(find.text('Força de vendas'), findsOneWidget);
     expect(find.text('Entrar'), findsNWidgets(2)); // título e botão
-    expect(find.text('Acesse com o e-mail e a senha da sua conta.'), findsOneWidget);
+    expect(
+      find.text('Acesse com o e-mail e a senha da sua conta.'),
+      findsOneWidget,
+    );
     expect(find.text('Lembrar meu e-mail'), findsOneWidget);
     expect(find.text('Esqueceu a senha?'), findsOneWidget);
     // Sem sessão anterior não há aviso de sessão expirada.
@@ -83,14 +91,22 @@ void main() {
 
     expect(find.text('E-mail inválido.'), findsOneWidget);
     verifyNever(
-      () => api.login(email: any(named: 'email'), password: any(named: 'password')),
+      () => api.login(
+        email: any(named: 'email'),
+        password: any(named: 'password'),
+      ),
     );
   });
 
-  testWidgets('mostra carregando e bloqueia o botão durante o envio', (tester) async {
+  testWidgets('mostra carregando e bloqueia o botão durante o envio', (
+    tester,
+  ) async {
     final pending = Completer<LoginResponse>();
     when(
-      () => api.login(email: any(named: 'email'), password: any(named: 'password')),
+      () => api.login(
+        email: any(named: 'email'),
+        password: any(named: 'password'),
+      ),
     ).thenAnswer((_) => pending.future);
     await pumpLogin(tester);
 
@@ -101,7 +117,9 @@ void main() {
     final button = tester.widget<FilledButton>(find.byType(FilledButton));
     expect(button.onPressed, isNull);
 
-    pending.completeError(const ApiException(kind: ApiErrorKind.http, statusCode: 429));
+    pending.completeError(
+      const ApiException(kind: ApiErrorKind.http, statusCode: 429),
+    );
     await tester.pumpAndSettle();
   });
 
@@ -163,10 +181,15 @@ void main() {
     await fillAndSubmit(tester);
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('Chave da API inválida ou vencida'), findsOneWidget);
+    expect(
+      find.textContaining('Chave da API inválida ou vencida'),
+      findsOneWidget,
+    );
   });
 
-  testWidgets('sessão expirada mostra que os pedidos seguem salvos', (tester) async {
+  testWidgets('sessão expirada mostra que os pedidos seguem salvos', (
+    tester,
+  ) async {
     storage.values[StorageKeys.authUser] =
         '{"uuid":"u-1","name":"Bia","email":"bia@teste.com","type":"seller"}';
     await pumpLogin(tester);
@@ -199,7 +222,9 @@ void main() {
     expect(password().obscureText, isFalse);
   });
 
-  testWidgets('"Esqueceu a senha?" orienta a falar com o administrador', (tester) async {
+  testWidgets('"Esqueceu a senha?" orienta a falar com o administrador', (
+    tester,
+  ) async {
     await pumpLogin(tester);
 
     await tester.tap(find.text('Esqueceu a senha?'));

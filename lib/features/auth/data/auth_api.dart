@@ -2,8 +2,8 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show immutable;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/network/api_call.dart';
 import '../../../core/network/api_envelope.dart';
-import '../../../core/network/api_exception.dart';
 import '../../../core/network/api_routes.dart';
 import '../../../core/network/dio_provider.dart';
 import '../domain/auth_user.dart';
@@ -56,17 +56,8 @@ class AuthApi {
   Future<void> checkApiKey() =>
       _call(() => _dio.get<Object?>(ApiRoutes.candidate));
 
-  static Future<T> _call<T>(Future<T> Function() request) async {
-    try {
-      return await request();
-    } on DioException catch (error) {
-      throw ApiException.fromDioException(error);
-    } on FormatException catch (error) {
-      throw ApiException(kind: ApiErrorKind.unknown, message: error.message);
-    } on TypeError catch (error) {
-      throw ApiException(kind: ApiErrorKind.unknown, message: '$error');
-    }
-  }
+  static Future<T> _call<T>(Future<T> Function() request) =>
+      guardApiCall(request);
 }
 
 final authApiProvider = Provider<AuthApi>(

@@ -1,13 +1,17 @@
 // Cria os dados de teste pela API /candidate: 1 admin, 1 vendedor,
-// 10 clientes e 20 produtos. Idempotente: só cria o que ainda não existe.
+// 10 clientes e 20 produtos. Com --pedidos, entra como o vendedor e cria
+// 25 pedidos (alguns enviados por ele e alguns faturados pelo admin), para
+// testar a paginação. Idempotente: só cria o que ainda não existe e só
+// avança o status que ainda não chegou ao alvo.
 //
 // Uso (dentro de pedidos_em_campo/):
-//   dart run tool/seed.dart            # lê ./.env
+//   dart run tool/seed.dart                     # lê ./.env
 //   dart run tool/seed.dart outro.env
+//   dart run tool/seed.dart --pedidos [outro.env]
 //
 // Chaves lidas do .env: API_BASE_URL, API_KEY, SEED_ADMIN_EMAIL,
 // SEED_ADMIN_PASSWORD, SEED_SELLER_EMAIL, SEED_SELLER_PASSWORD.
-// Nenhum segredo é impresso.
+// Nenhum segredo (chave, senha ou token) é impresso.
 
 import 'dart:convert';
 import 'dart:io';
@@ -15,7 +19,13 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 
 Future<void> main(List<String> args) async {
-  final envPath = args.isNotEmpty ? args.first : '.env';
+  final SeedArgs options;
+  try {
+    options = parseSeedArgs(args);
+  } on FormatException catch (error) {
+    _fail('${error.message}. Uso: dart run tool/seed.dart [--pedidos] [.env]');
+  }
+  final envPath = options.envPath;
   final Map<String, String> env;
   try {
     env = readEnvFile(envPath);
@@ -65,10 +75,20 @@ Future<void> main(List<String> args) async {
     await seeder.seedUsers(users);
     await seeder.seedCustomers(seedCustomers());
     await seeder.seedProducts(seedProducts);
+    if (options.withOrders) {
+      await seeder.seedOrders(seller: users[1], admin: users[0]);
+    }
   } on DioException catch (error) {
     final status = error.response?.statusCode;
     if (status == 401) {
-      _fail('A API recusou a API_KEY (401): chave inválida ou vencida.');
+      // A resposta não traz o código (E16/E29): pelo caminho dá para saber.
+      final path = error.requestOptions.path;
+      _fail(
+        path.startsWith('/orders')
+            ? 'A API recusou o token do login (401) ou a API_KEY. Rode o '
+                  'seed de novo; se persistir, confira a API_KEY.'
+            : 'A API recusou a API_KEY (401): chave inválida ou vencida.',
+      );
     }
     _fail(
       'Falha ao falar com a API (${status ?? error.type.name}): '
@@ -81,6 +101,28 @@ Future<void> main(List<String> args) async {
   stdout.writeln('');
   stdout.writeln(seeder.summary());
   if (seeder.failures > 0) exitCode = 1;
+}
+
+/// Argumentos do seed: `[--pedidos] [arquivo.env]`.
+typedef SeedArgs = ({String envPath, bool withOrders});
+
+/// Lê os argumentos. Lança [FormatException] para opção desconhecida ou
+/// mais de um arquivo.
+SeedArgs parseSeedArgs(List<String> args) {
+  var withOrders = false;
+  String? envPath;
+  for (final arg in args) {
+    if (arg == '--pedidos') {
+      withOrders = true;
+    } else if (arg.startsWith('-')) {
+      throw FormatException('Opção desconhecida: $arg');
+    } else if (envPath != null) {
+      throw const FormatException('Informe só um arquivo .env');
+    } else {
+      envPath = arg;
+    }
+  }
+  return (envPath: envPath ?? '.env', withOrders: withOrders);
 }
 
 /// Lê `CHAVE=valor` (ignora linhas vazias, comentários e aspas em volta).
@@ -201,17 +243,170 @@ class Seeder {
     }
   }
 
+  /// Entra como [seller], cria os pedidos de [seedOrderPlans] que faltam e
+  /// avança o status até o alvo de cada um: `draft → sent` pelo vendedor e
+  /// `sent → invoiced` pelo [admin].
+  ///
+  /// Cada pedido é reconhecido pela observação, que é única no plano: rodar
+  /// de novo não cria nada e retoma uma execução interrompida.
+  Future<void> seedOrders({
+    required SeedUser seller,
+    required SeedUser admin,
+  }) async {
+    _withOrders = true;
+    final plans = seedOrderPlans(
+      await _listAll('/candidate/customers'),
+      await _listAll('/candidate/products'),
+    );
+    if (plans.isEmpty) {
+      failures++;
+      stderr.writeln(
+        '! pedidos: faltam clientes ou produtos ativos para montar os pedidos.',
+      );
+      return;
+    }
+
+    final sellerToken = await _login(seller);
+    final adminToken = await _login(admin);
+    final existing = <String, Map<String, dynamic>>{
+      for (final order in await _listAll('/orders', token: sellerToken))
+        if (order['notes'] is String) order['notes'] as String: order,
+    };
+
+    for (final plan in plans) {
+      var order = existing[plan.notes];
+      final label = plan.notes.split(' · ').first;
+      if (order != null) {
+        _existing.update('pedidos', (n) => n + 1, ifAbsent: () => 1);
+        stdout.writeln('= pedidos: $label já existe');
+      } else {
+        order = await _createOrder(plan, label, sellerToken);
+        if (order == null) continue;
+      }
+      await _advanceStatus(
+        order,
+        plan,
+        label,
+        sellerToken: sellerToken,
+        adminToken: adminToken,
+      );
+    }
+  }
+
   String summary() {
     final lines = <String>['Resumo do seed:'];
-    for (final group in ['usuários', 'clientes', 'produtos']) {
+    for (final group in [
+      'usuários',
+      'clientes',
+      'produtos',
+      if (_withOrders) 'pedidos',
+    ]) {
       lines.add(
         '  $group: ${_created[group] ?? 0} criados, '
         '${_existing[group] ?? 0} já existiam',
       );
     }
+    if (_withOrders) lines.add('  status avançados: $_advanced');
     if (failures > 0) lines.add('  $failures falharam (veja acima).');
     return lines.join('\n');
   }
+
+  bool _withOrders = false;
+  int _advanced = 0;
+
+  Future<String> _login(SeedUser user) async {
+    try {
+      final response = await _dio.post<Map<String, dynamic>>(
+        '/auth/login',
+        data: {'email': user.email, 'password': user.password},
+      );
+      return (response.data!['data'] as Map)['access_token'] as String;
+    } on DioException catch (error) {
+      if (error.response?.statusCode == 401) {
+        _fail(
+          'Login do ${user.type} recusado (401): confira o e-mail e a senha '
+          'no .env (ou a API_KEY).',
+        );
+      }
+      rethrow;
+    }
+  }
+
+  Future<Map<String, dynamic>?> _createOrder(
+    OrderPlan plan,
+    String label,
+    String token,
+  ) async {
+    try {
+      final response = await _dio.post<Map<String, dynamic>>(
+        '/orders',
+        data: plan.toJson(),
+        options: _bearer(token),
+      );
+      _created.update('pedidos', (n) => n + 1, ifAbsent: () => 1);
+      stdout.writeln('+ pedidos: $label criado');
+      return (response.data!['data'] as Map).cast<String, dynamic>();
+    } on DioException catch (error) {
+      if (error.response?.statusCode != 422) rethrow;
+      failures++;
+      stderr.writeln(
+        '! pedidos: $label recusado (422): '
+        '${_apiMessage(error.response?.data)} ${_apiErrors(error.response?.data)}',
+      );
+      return null;
+    }
+  }
+
+  /// Avança `draft → sent → invoiced` até o status do plano. No 409 (versão
+  /// desatualizada), relê o pedido e tenta de novo.
+  Future<void> _advanceStatus(
+    Map<String, dynamic> order,
+    OrderPlan plan,
+    String label, {
+    required String sellerToken,
+    required String adminToken,
+  }) async {
+    var current = order;
+    var conflicts = 0;
+    while (true) {
+      final status = '${current['status']}';
+      final next = nextSeedStatus(status, plan.status);
+      if (next == null) return;
+      final uuid = '${current['uuid']}';
+      try {
+        final response = await _dio.patch<Map<String, dynamic>>(
+          '/orders/$uuid/status',
+          data: {'status': next, 'version': current['version']},
+          options: _bearer(next == 'invoiced' ? adminToken : sellerToken),
+        );
+        current = (response.data!['data'] as Map).cast<String, dynamic>();
+        _advanced++;
+        stdout.writeln('> pedidos: $label $status → $next');
+      } on DioException catch (error) {
+        final code = error.response?.statusCode;
+        if (code == 409 && conflicts++ < 2) {
+          final fresh = await _dio.get<Map<String, dynamic>>(
+            '/orders/$uuid',
+            options: _bearer(sellerToken),
+          );
+          current = (fresh.data!['data'] as Map).cast<String, dynamic>();
+          continue;
+        }
+        if (code == 403 || code == 409 || code == 422) {
+          failures++;
+          stderr.writeln(
+            '! pedidos: $label não passou para "$next" ($code): '
+            '${_apiMessage(error.response?.data)}',
+          );
+          return;
+        }
+        rethrow;
+      }
+    }
+  }
+
+  static Options _bearer(String token) =>
+      Options(headers: {'Authorization': 'Bearer $token'});
 
   Future<void> _create({
     required String group,
@@ -247,7 +442,10 @@ class Seeder {
     }
   }
 
-  Future<List<Map<String, dynamic>>> _listAll(String path) async {
+  Future<List<Map<String, dynamic>>> _listAll(
+    String path, {
+    String? token,
+  }) async {
     final items = <Map<String, dynamic>>[];
     var page = 1;
     var lastPage = 1;
@@ -255,6 +453,7 @@ class Seeder {
       final response = await _dio.get<Map<String, dynamic>>(
         path,
         queryParameters: {'page': page, 'per_page': 100},
+        options: token == null ? null : _bearer(token),
       );
       final body = response.data ?? const {};
       items.addAll(
@@ -428,3 +627,103 @@ const seedProducts = <Map<String, Object?>>[
     'price': 2.79,
   },
 ];
+
+/// Pedido de teste a criar com `--pedidos`.
+class OrderPlan {
+  const OrderPlan({
+    required this.notes,
+    required this.customerUuid,
+    required this.items,
+    required this.status,
+  });
+
+  /// Única no plano: é por ela que o seed reconhece o pedido já criado.
+  final String notes;
+  final String customerUuid;
+  final List<({String productUuid, int quantity})> items;
+
+  /// Status alvo: `draft`, `sent` ou `invoiced`.
+  final String status;
+
+  Map<String, Object?> toJson() => {
+    'customer_uuid': customerUuid,
+    'notes': notes,
+    'items': [
+      for (final item in items)
+        {'product_uuid': item.productUuid, 'quantity': item.quantity},
+    ],
+  };
+}
+
+/// Quantidade de pedidos criados com `--pedidos` (mais de uma página de 20).
+const seedOrderCount = 25;
+
+const _orderNotes = [
+  'Entregar pela manhã.',
+  'Receber até as 11h.',
+  'Cliente pediu nota com CNPJ atualizado.',
+  'Descarregar pela doca lateral.',
+  'Confirmar o pedido por telefone antes de entregar.',
+];
+
+/// Status alvo, em ciclo: 10 rascunhos, 10 enviados e 5 faturados.
+const _orderStatuses = ['draft', 'sent', 'draft', 'sent', 'invoiced'];
+
+/// Monta os [seedOrderCount] pedidos de teste a partir do catálogo da API.
+///
+/// Determinística: ordena clientes por CNPJ e produtos por SKU, para cada
+/// execução gerar os mesmos pedidos. Usa só produtos ativos, de 1 a 5 itens
+/// distintos por pedido e quantidades de 1 a 24. Sem clientes ou sem
+/// produtos ativos, devolve lista vazia.
+List<OrderPlan> seedOrderPlans(
+  List<Map<String, dynamic>> customers,
+  List<Map<String, dynamic>> products,
+) {
+  final clients = [...customers]
+    ..sort((a, b) => '${a['document']}'.compareTo('${b['document']}'));
+  final active = products.where((p) => p['active'] != false).toList()
+    ..sort((a, b) => '${a['sku']}'.compareTo('${b['sku']}'));
+  if (clients.isEmpty || active.isEmpty) return const [];
+
+  return [
+    for (var i = 0; i < seedOrderCount; i++)
+      OrderPlan(
+        notes:
+            'Pedido de teste ${'${i + 1}'.padLeft(2, '0')} · '
+            '${_orderNotes[i % _orderNotes.length]}',
+        customerUuid: '${clients[i % clients.length]['uuid']}',
+        status: _orderStatuses[i % _orderStatuses.length],
+        items: [
+          for (final (k, index) in _productIndexes(i, active.length).indexed)
+            (
+              productUuid: '${active[index]['uuid']}',
+              quantity: 1 + (i * 13 + k * 7) % 24,
+            ),
+        ],
+      ),
+  ];
+}
+
+/// De 1 a 5 índices de produto distintos para o pedido [order].
+List<int> _productIndexes(int order, int productCount) {
+  final wanted = 1 + (order * 7) % 5;
+  final count = wanted < productCount ? wanted : productCount;
+  final indexes = <int>[];
+  var index = (order * 3) % productCount;
+  while (indexes.length < count) {
+    if (!indexes.contains(index)) indexes.add(index);
+    index = (index + 5) % productCount;
+    if (indexes.contains(index)) index = (index + 1) % productCount;
+  }
+  return indexes;
+}
+
+/// Próximo status para levar [current] até [target], ou `null` se já
+/// chegou (ou passou). Ordem: `draft → sent → invoiced`.
+String? nextSeedStatus(String current, String target) {
+  const order = ['draft', 'sent', 'invoiced'];
+  final from = order.indexOf(current);
+  final to = order.indexOf(target);
+  if (from < 0 || to < 0 || from >= to) return null;
+  return order[from + 1];
+}

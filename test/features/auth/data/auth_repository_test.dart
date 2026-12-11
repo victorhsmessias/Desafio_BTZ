@@ -76,20 +76,27 @@ void main() {
         DateTime.parse(storage.values[StorageKeys.authExpiresAt]!),
         expiresAt,
       );
-      expect(jsonDecode(storage.values[StorageKeys.authUser]!), jsonDecode(_userJson));
+      expect(
+        jsonDecode(storage.values[StorageKeys.authUser]!),
+        jsonDecode(_userJson),
+      );
       expect(storage.values[StorageKeys.rememberedEmail], 'bia@teste.com');
     });
 
     test('sem "lembrar" apaga o e-mail lembrado', () async {
       storage.values[StorageKeys.rememberedEmail] = 'antigo@teste.com';
-      when(() => api.login(email: any(named: 'email'), password: any(named: 'password')))
-          .thenAnswer(
-            (_) async => LoginResponse(
-              accessToken: 'tok',
-              expiresAt: now.add(const Duration(hours: 6)),
-              user: _user,
-            ),
-          );
+      when(
+        () => api.login(
+          email: any(named: 'email'),
+          password: any(named: 'password'),
+        ),
+      ).thenAnswer(
+        (_) async => LoginResponse(
+          accessToken: 'tok',
+          expiresAt: now.add(const Duration(hours: 6)),
+          user: _user,
+        ),
+      );
 
       await repository().login(email: 'bia@teste.com', password: 'x');
 
@@ -101,14 +108,32 @@ void main() {
 
       await expectLater(
         repository().login(email: 'a@b.com', password: 'x'),
-        throwsA(isA<LoginFailure>().having((f) => f.kind, 'kind', LoginFailureKind.missingApiKey)),
+        throwsA(
+          isA<LoginFailure>().having(
+            (f) => f.kind,
+            'kind',
+            LoginFailureKind.missingApiKey,
+          ),
+        ),
       );
-      verifyNever(() => api.login(email: any(named: 'email'), password: any(named: 'password')));
+      verifyNever(
+        () => api.login(
+          email: any(named: 'email'),
+          password: any(named: 'password'),
+        ),
+      );
     });
 
-    Future<LoginFailure> failWith(ApiException error, {ApiException? probe}) async {
-      when(() => api.login(email: any(named: 'email'), password: any(named: 'password')))
-          .thenThrow(error);
+    Future<LoginFailure> failWith(
+      ApiException error, {
+      ApiException? probe,
+    }) async {
+      when(
+        () => api.login(
+          email: any(named: 'email'),
+          password: any(named: 'password'),
+        ),
+      ).thenThrow(error);
       if (probe == null) {
         when(() => api.checkApiKey()).thenAnswer((_) async {});
       } else {
@@ -149,7 +174,12 @@ void main() {
 
     test('422 traz os erros por campo', () async {
       final failure = await failWith(
-        _http(422, fields: {'email': ['O e-mail é inválido.']}),
+        _http(
+          422,
+          fields: {
+            'email': ['O e-mail é inválido.'],
+          },
+        ),
       );
 
       expect(failure.kind, LoginFailureKind.validation);
@@ -208,18 +238,25 @@ void main() {
       expect(restored.expired, isTrue);
       expect(storage.values.containsKey(StorageKeys.authToken), isFalse);
       expect(storage.values.containsKey(StorageKeys.authExpiresAt), isFalse);
-      expect(storage.values[StorageKeys.authUser], _userJson, reason: 'só o token sai');
+      expect(
+        storage.values[StorageKeys.authUser],
+        _userJson,
+        reason: 'só o token sai',
+      );
       verifyZeroInteractions(api);
     });
 
-    test('usuário guardado sem token (E29 anterior) volta como expirada', () async {
-      storage.values[StorageKeys.authUser] = _userJson;
+    test(
+      'usuário guardado sem token (E29 anterior) volta como expirada',
+      () async {
+        storage.values[StorageKeys.authUser] = _userJson;
 
-      final restored = await repository().restore();
+        final restored = await repository().restore();
 
-      expect(restored.session, isNull);
-      expect(restored.expired, isTrue);
-    });
+        expect(restored.session, isNull);
+        expect(restored.expired, isTrue);
+      },
+    );
 
     test('nada guardado: sem sessão e sem aviso', () async {
       final restored = await repository().restore();
@@ -245,7 +282,8 @@ void main() {
 
     test('sem rede não derruba a sessão', () async {
       storage.values[StorageKeys.authToken] = 'tok';
-      when(() => api.me()).thenThrow(const ApiException(kind: ApiErrorKind.network));
+      when(() => api.me())
+          .thenThrow(const ApiException(kind: ApiErrorKind.network));
 
       expect(await repository().validateRemote(), isNull);
       expect(storage.values[StorageKeys.authToken], 'tok');
@@ -255,8 +293,9 @@ void main() {
   group('logout', () {
     test('avisa a API e apaga a sessão local', () async {
       storage.values[StorageKeys.authToken] = 'tok';
-      storage.values[StorageKeys.authExpiresAt] =
-          now.add(const Duration(hours: 1)).toIso8601String();
+      storage.values[StorageKeys.authExpiresAt] = now
+          .add(const Duration(hours: 1))
+          .toIso8601String();
       storage.values[StorageKeys.authUser] = _userJson;
       storage.values[StorageKeys.apiKey] = 'chave';
       when(() => api.logout()).thenAnswer((_) async {});
@@ -269,9 +308,11 @@ void main() {
 
     test('offline também sai', () async {
       storage.values[StorageKeys.authToken] = 'tok';
-      storage.values[StorageKeys.authExpiresAt] =
-          now.add(const Duration(hours: 1)).toIso8601String();
-      when(() => api.logout()).thenThrow(const ApiException(kind: ApiErrorKind.network));
+      storage.values[StorageKeys.authExpiresAt] = now
+          .add(const Duration(hours: 1))
+          .toIso8601String();
+      when(() => api.logout())
+          .thenThrow(const ApiException(kind: ApiErrorKind.network));
 
       await repository().logout();
 
@@ -280,8 +321,9 @@ void main() {
 
     test('com token vencido não chama a API', () async {
       storage.values[StorageKeys.authToken] = 'tok';
-      storage.values[StorageKeys.authExpiresAt] =
-          now.subtract(const Duration(hours: 1)).toIso8601String();
+      storage.values[StorageKeys.authExpiresAt] = now
+          .subtract(const Duration(hours: 1))
+          .toIso8601String();
 
       await repository().logout();
 
