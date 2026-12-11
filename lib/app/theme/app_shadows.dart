@@ -11,6 +11,11 @@ abstract final class AppShadows {
     ),
   ];
 
+  /// Halo do campo em foco (login), tingido com a cor primária.
+  static List<BoxShadow> focusHalo(Color primary) => [
+    BoxShadow(color: primary.withValues(alpha: 0.12), spreadRadius: 4),
+  ];
+
   /// Sombra leve de bottom sheets e barras fixas de rodapé.
   static List<BoxShadow> raised(Color shadow) => [
     BoxShadow(

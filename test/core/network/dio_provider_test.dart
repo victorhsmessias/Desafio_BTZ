@@ -7,6 +7,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pedidos_em_campo/core/network/api_config.dart';
 import 'package:pedidos_em_campo/core/network/api_key_interceptor.dart';
 import 'package:pedidos_em_campo/core/network/dio_provider.dart';
+import 'package:pedidos_em_campo/core/storage/api_key_store.dart';
+import 'package:pedidos_em_campo/core/storage/secure_storage.dart';
+
+import '../../helpers/in_memory_store.dart';
 
 /// Adapter que não acessa a rede: guarda a requisição e responde 200.
 class _RecordingAdapter implements HttpClientAdapter {
@@ -36,7 +40,10 @@ class _RecordingAdapter implements HttpClientAdapter {
 void main() {
   ProviderContainer containerWith(ApiConfig config) {
     final container = ProviderContainer(
-      overrides: [apiConfigProvider.overrideWithValue(config)],
+      overrides: [
+        apiConfigProvider.overrideWithValue(config),
+        secureStorageProvider.overrideWithValue(InMemoryStore()),
+      ],
     );
     addTearDown(container.dispose);
     return container;
@@ -73,18 +80,19 @@ void main() {
 
       expect(dio.options.baseUrl, 'https://api.test/api/v1');
 
-      await dio.get<dynamic>('/orders');
+      await dio.get<dynamic>('/candidate/products');
 
-      expect(adapter.last!.uri.toString(), 'https://api.test/api/v1/orders');
+      expect(adapter.last!.uri.toString(), 'https://api.test/api/v1/candidate/products');
       expect(adapter.last!.headers[ApiKeyInterceptor.headerName], 'chave-teste');
     });
 
-    test('respeita um apiKeyReaderProvider sobrescrito (fonte da chave da fase 2)', () async {
+    test('respeita um apiKeyReaderProvider sobrescrito', () async {
       final container = ProviderContainer(
         overrides: [
           apiConfigProvider.overrideWithValue(
             const ApiConfig(baseUrl: 'https://api.test/api/v1', apiKey: ''),
           ),
+          secureStorageProvider.overrideWithValue(InMemoryStore()),
           apiKeyReaderProvider.overrideWithValue(() async => 'chave-do-storage'),
         ],
       );
@@ -126,6 +134,7 @@ void main() {
           apiConfigProvider.overrideWithValue(
             const ApiConfig(baseUrl: 'https://api.test/api/v1', apiKey: 'chave'),
           ),
+          secureStorageProvider.overrideWithValue(InMemoryStore()),
         ],
       );
       final adapter = _RecordingAdapter();
