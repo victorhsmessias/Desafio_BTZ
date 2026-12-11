@@ -44,3 +44,7 @@ app.*.map.json
 
 # Configuração local 
 .env
+
+# Android Studio aberto na raiz
+.gradle/
+local.properties
