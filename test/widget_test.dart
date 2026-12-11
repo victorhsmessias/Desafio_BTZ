@@ -1,30 +1,36 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
-
-import 'package:pedidos_em_campo/main.dart';
+import 'package:pedidos_em_campo/app/app.dart';
+import 'package:pedidos_em_campo/core/network/api_config.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  Future<void> pumpApp(WidgetTester tester, ApiConfig config) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [apiConfigProvider.overrideWithValue(config)],
+        child: const App(),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+  testWidgets('abre na tela provisória com o tema aplicado', (tester) async {
+    await pumpApp(
+      tester,
+      const ApiConfig(baseUrl: 'https://api.test/api/v1', apiKey: 'chave'),
+    );
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
+    expect(find.text('Pedidos em Campo'), findsOneWidget);
+    expect(find.text('API configurada.'), findsOneWidget);
+    expect(find.text('Rascunho'), findsOneWidget);
+    expect(find.text('Pendente'), findsOneWidget);
+    // A chave nunca aparece na tela.
+    expect(find.textContaining('chave'), findsNothing);
+  });
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+  testWidgets('avisa quando o .env não foi informado', (tester) async {
+    await pumpApp(tester, const ApiConfig(baseUrl: '', apiKey: ''));
+
+    expect(find.textContaining('API_BASE_URL ou API_KEY ausente'), findsOneWidget);
   });
 }
