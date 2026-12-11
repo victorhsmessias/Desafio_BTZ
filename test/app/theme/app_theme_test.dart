@@ -6,7 +6,10 @@ import 'package:pedidos_em_campo/app/theme/app_theme.dart';
 import 'package:pedidos_em_campo/app/theme/app_typography.dart';
 
 void main() {
-  for (final (name, theme) in [('claro', AppTheme.light()), ('escuro', AppTheme.dark())]) {
+  for (final (name, theme) in [
+    ('claro', AppTheme.light()),
+    ('escuro', AppTheme.dark()),
+  ]) {
     group('tema $name', () {
       test('usa Manrope e tem a paleta semântica', () {
         expect(theme.textTheme.body.fontFamily, AppTypography.fontFamily);
@@ -17,7 +20,10 @@ void main() {
       test('tipografia do DESIGN.md', () {
         expect(theme.textTheme.display.fontSize, 26);
         expect(theme.textTheme.display.fontWeight, FontWeight.w800);
-        expect(theme.textTheme.value.fontFeatures, contains(const FontFeature.tabularFigures()));
+        expect(
+          theme.textTheme.value.fontFeatures,
+          contains(const FontFeature.tabularFigures()),
+        );
         expect(theme.textTheme.caption.fontSize, 12.5);
         expect(theme.textTheme.sectionLabel.fontWeight, FontWeight.w700);
       });
@@ -43,7 +49,13 @@ void main() {
 
   test('a paleta interpola entre claro e escuro', () {
     final mid = AppPalette.light.lerp(AppPalette.dark, 0.5);
-    expect(mid.syncSynced.background, isNot(AppPalette.light.syncSynced.background));
-    expect(AppPalette.light.lerp(AppPalette.dark, 0).syncSynced, AppPalette.light.syncSynced);
+    expect(
+      mid.syncSynced.background,
+      isNot(AppPalette.light.syncSynced.background),
+    );
+    expect(
+      AppPalette.light.lerp(AppPalette.dark, 0).syncSynced,
+      AppPalette.light.syncSynced,
+    );
   });
 }

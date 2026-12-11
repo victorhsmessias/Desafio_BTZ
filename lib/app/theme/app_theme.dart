@@ -119,18 +119,19 @@ abstract final class AppTheme {
         titleTextStyle: textTheme.screenTitle,
       ),
       filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(
-          backgroundColor: scheme.primary,
-          foregroundColor: scheme.onPrimary,
-          minimumSize: buttonSize,
-          shape: buttonShape,
-          textStyle: textTheme.labelLarge,
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
-        ).copyWith(
-          overlayColor: WidgetStatePropertyAll(
-            palette.primaryPressed.withValues(alpha: 0.4),
-          ),
-        ),
+        style:
+            FilledButton.styleFrom(
+              backgroundColor: scheme.primary,
+              foregroundColor: scheme.onPrimary,
+              minimumSize: buttonSize,
+              shape: buttonShape,
+              textStyle: textTheme.labelLarge,
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
+            ).copyWith(
+              overlayColor: WidgetStatePropertyAll(
+                palette.primaryPressed.withValues(alpha: 0.4),
+              ),
+            ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
@@ -244,9 +245,7 @@ abstract final class AppTheme {
         thickness: 1,
         space: 1,
       ),
-      progressIndicatorTheme: ProgressIndicatorThemeData(
-        color: scheme.primary,
-      ),
+      progressIndicatorTheme: ProgressIndicatorThemeData(color: scheme.primary),
     );
   }
 }

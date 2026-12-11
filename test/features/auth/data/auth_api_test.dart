@@ -75,33 +75,42 @@ void main() {
   }
 
   group('login', () {
-    test('envia e-mail e senha e lê o envelope real do UserTokenResource', () async {
-      final (:api, :adapter) = build(
-        _Adapter(
-          body: {
-            'status': 200,
-            'message': 'Login realizado.',
-            'data': {
-              'token_type': 'Bearer',
-              'access_token': '12|Y2xpZW50ZS10b2tlbi1leGVtcGxv',
-              'expires_at': '2026-12-03T20:30:00-03:00',
-              'user': _userJson,
+    test(
+      'envia e-mail e senha e lê o envelope real do UserTokenResource',
+      () async {
+        final (:api, :adapter) = build(
+          _Adapter(
+            body: {
+              'status': 200,
+              'message': 'Login realizado.',
+              'data': {
+                'token_type': 'Bearer',
+                'access_token': '12|Y2xpZW50ZS10b2tlbi1leGVtcGxv',
+                'expires_at': '2026-12-03T20:30:00-03:00',
+                'user': _userJson,
+              },
             },
-          },
-        ),
-      );
+          ),
+        );
 
-      final response = await api.login(email: 'bia@teste.com', password: 'senha123');
+        final response = await api.login(
+          email: 'bia@teste.com',
+          password: 'senha123',
+        );
 
-      expect(response.accessToken, '12|Y2xpZW50ZS10b2tlbi1leGVtcGxv');
-      expect(response.expiresAt, DateTime.utc(2026, 12, 3, 23, 30));
-      expect(response.user, _user);
+        expect(response.accessToken, '12|Y2xpZW50ZS10b2tlbi1leGVtcGxv');
+        expect(response.expiresAt, DateTime.utc(2026, 12, 3, 23, 30));
+        expect(response.user, _user);
 
-      final request = adapter.requests.single;
-      expect(request.method, 'POST');
-      expect(request.path, '/auth/login');
-      expect(request.data, {'email': 'bia@teste.com', 'password': 'senha123'});
-    });
+        final request = adapter.requests.single;
+        expect(request.method, 'POST');
+        expect(request.path, '/auth/login');
+        expect(request.data, {
+          'email': 'bia@teste.com',
+          'password': 'senha123',
+        });
+      },
+    );
 
     test('usuário admin vem com o perfil de admin', () async {
       final (:api, adapter: _) = build(
@@ -126,10 +135,15 @@ void main() {
 
     test('401 vira ApiException http com a mensagem da API', () async {
       final (:api, adapter: _) = build(
-        _Adapter(status: 401, body: {'status': 401, 'message': 'Credenciais inválidas.'}),
+        _Adapter(
+          status: 401,
+          body: {'status': 401, 'message': 'Credenciais inválidas.'},
+        ),
       );
 
-      final error = await failureOf(api.login(email: 'bia@teste.com', password: 'x'));
+      final error = await failureOf(
+        api.login(email: 'bia@teste.com', password: 'x'),
+      );
 
       expect(error.kind, ApiErrorKind.http);
       expect(error.isUnauthorized, isTrue);
@@ -158,10 +172,15 @@ void main() {
 
     test('429 é temporário', () async {
       final (:api, adapter: _) = build(
-        _Adapter(status: 429, body: {'status': 429, 'message': 'Muitas tentativas.'}),
+        _Adapter(
+          status: 429,
+          body: {'status': 429, 'message': 'Muitas tentativas.'},
+        ),
       );
 
-      final error = await failureOf(api.login(email: 'bia@teste.com', password: 'x'));
+      final error = await failureOf(
+        api.login(email: 'bia@teste.com', password: 'x'),
+      );
 
       expect(error.isRateLimited, isTrue);
       expect(error.isRetryable, isTrue);
@@ -170,20 +189,27 @@ void main() {
     test('sem rede vira ApiException de conexão', () async {
       final (:api, adapter: _) = build(_Adapter(throwConnectionError: true));
 
-      final error = await failureOf(api.login(email: 'bia@teste.com', password: 'x'));
+      final error = await failureOf(
+        api.login(email: 'bia@teste.com', password: 'x'),
+      );
 
       expect(error.kind, ApiErrorKind.network);
     });
 
-    test('envelope sem data vira ApiException unknown (não FormatException)', () async {
-      final (:api, adapter: _) = build(
-        _Adapter(body: {'status': 200, 'message': 'ok'}),
-      );
+    test(
+      'envelope sem data vira ApiException unknown (não FormatException)',
+      () async {
+        final (:api, adapter: _) = build(
+          _Adapter(body: {'status': 200, 'message': 'ok'}),
+        );
 
-      final error = await failureOf(api.login(email: 'bia@teste.com', password: 'x'));
+        final error = await failureOf(
+          api.login(email: 'bia@teste.com', password: 'x'),
+        );
 
-      expect(error.kind, ApiErrorKind.unknown);
-    });
+        expect(error.kind, ApiErrorKind.unknown);
+      },
+    );
 
     test('campo faltando ou de tipo errado vira ApiException unknown (não TypeError)', () async {
       final (:api, adapter: _) = build(
@@ -191,12 +217,18 @@ void main() {
           body: {
             'status': 200,
             'message': 'ok',
-            'data': {'token_type': 'Bearer', 'expires_at': '2026-12-03T20:30:00Z', 'user': _userJson},
+            'data': {
+              'token_type': 'Bearer',
+              'expires_at': '2026-12-03T20:30:00Z',
+              'user': _userJson,
+            },
           },
         ),
       );
 
-      final error = await failureOf(api.login(email: 'bia@teste.com', password: 'x'));
+      final error = await failureOf(
+        api.login(email: 'bia@teste.com', password: 'x'),
+      );
 
       expect(error.kind, ApiErrorKind.unknown);
     });
@@ -217,7 +249,9 @@ void main() {
         ),
       );
 
-      final error = await failureOf(api.login(email: 'bia@teste.com', password: 'x'));
+      final error = await failureOf(
+        api.login(email: 'bia@teste.com', password: 'x'),
+      );
 
       expect(error.kind, ApiErrorKind.unknown);
     });
@@ -265,7 +299,10 @@ void main() {
 
     test('checkApiKey faz GET /candidate e 401 vira ApiException', () async {
       final (:api, :adapter) = build(
-        _Adapter(status: 401, body: {'status': 401, 'message': 'API key inválida.'}),
+        _Adapter(
+          status: 401,
+          body: {'status': 401, 'message': 'API key inválida.'},
+        ),
       );
 
       final error = await failureOf(api.checkApiKey());

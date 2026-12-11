@@ -67,13 +67,16 @@ void main() {
       expect(local.copyWith(serverUuid: 'srv-1', version: 1).isSynced, isTrue);
     });
 
-    test('igualdade compara os itens pelo conteúdo, não pela instância da lista', () {
-      final a = draft(items: [cafe]);
-      final b = draft(items: [cafe.copyWith()]);
+    test(
+      'igualdade compara os itens pelo conteúdo, não pela instância da lista',
+      () {
+        final a = draft(items: [cafe]);
+        final b = draft(items: [cafe.copyWith()]);
 
-      expect(a, b);
-      expect(a.hashCode, b.hashCode);
-    });
+        expect(a, b);
+        expect(a.hashCode, b.hashCode);
+      },
+    );
 
     test('pedidos com itens diferentes não são iguais', () {
       expect(draft(), isNot(draft(items: [cafe.copyWith(quantity: 5)])));
@@ -86,15 +89,23 @@ void main() {
 
       expect(
         base.copyWith(
-          customer: const OrderCustomer(uuid: 'cust-1', name: 'Mercado Bom Preço Ltda'),
+          customer: const OrderCustomer(
+            uuid: 'cust-1',
+            name: 'Mercado Bom Preço Ltda',
+          ),
         ),
         isNot(base),
       );
       expect(
-        base.copyWith(seller: const OrderSeller(uuid: 'seller-1', name: 'Bia')),
+        base.copyWith(
+          seller: const OrderSeller(uuid: 'seller-1', name: 'Bia'),
+        ),
         isNot(base),
       );
-      expect(base.copyWith(updatedAt: now.add(const Duration(minutes: 1))), isNot(base));
+      expect(
+        base.copyWith(updatedAt: now.add(const Duration(minutes: 1))),
+        isNot(base),
+      );
     });
 
     test('copyWith sem argumentos devolve um pedido igual', () {
@@ -142,7 +153,10 @@ void main() {
       expect(cleared.seller, isNull);
       expect(cleared.isSynced, isFalse);
       // Omitidos continuam como estavam.
-      expect(synced.copyWith(status: OrderStatus.sent).notes, 'Entregar pela manhã');
+      expect(
+        synced.copyWith(status: OrderStatus.sent).notes,
+        'Entregar pela manhã',
+      );
     });
 
     test('por padrão o resumo não tem itens carregados', () {

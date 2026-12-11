@@ -10,7 +10,11 @@ void main() {
 
   test('fromApi lança FormatException para status desconhecido', () {
     for (final value in ['', 'cancelled', 'rascunho']) {
-      expect(() => OrderStatus.fromApi(value), throwsFormatException, reason: value);
+      expect(
+        () => OrderStatus.fromApi(value),
+        throwsFormatException,
+        reason: value,
+      );
     }
   });
 

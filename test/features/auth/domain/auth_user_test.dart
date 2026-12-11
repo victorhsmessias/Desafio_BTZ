@@ -4,7 +4,11 @@ import 'package:pedidos_em_campo/features/auth/domain/auth_user.dart';
 void main() {
   test('UserRole.fromApi lança FormatException para perfil desconhecido', () {
     for (final value in ['', 'manager', 'Admin']) {
-      expect(() => UserRole.fromApi(value), throwsFormatException, reason: value);
+      expect(
+        () => UserRole.fromApi(value),
+        throwsFormatException,
+        reason: value,
+      );
     }
   });
 

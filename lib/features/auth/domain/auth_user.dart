@@ -7,7 +7,8 @@ enum UserRole {
 
   static UserRole fromApi(String value) => UserRole.values.firstWhere(
     (r) => r.name == value,
-    orElse: () => throw FormatException('Perfil de usuário desconhecido', value),
+    orElse: () =>
+        throw FormatException('Perfil de usuário desconhecido', value),
   );
 }
 

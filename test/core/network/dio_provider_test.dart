@@ -52,7 +52,10 @@ void main() {
   group('apiKeyReaderProvider', () {
     test('devolve a chave do apiConfigProvider sem espaços', () async {
       final container = containerWith(
-        const ApiConfig(baseUrl: 'https://api.test/api/v1', apiKey: '  chave-teste  '),
+        const ApiConfig(
+          baseUrl: 'https://api.test/api/v1',
+          apiKey: '  chave-teste  ',
+        ),
       );
 
       expect(await container.read(apiKeyReaderProvider)(), 'chave-teste');
@@ -64,27 +67,43 @@ void main() {
           ApiConfig(baseUrl: 'https://api.test/api/v1', apiKey: key),
         );
 
-        expect(await container.read(apiKeyReaderProvider)(), isNull, reason: '"$key"');
+        expect(
+          await container.read(apiKeyReaderProvider)(),
+          isNull,
+          reason: '"$key"',
+        );
       }
     });
   });
 
   group('dioProvider', () {
-    test('usa a baseUrl (sem espaços) e a chave do apiConfigProvider sobrescrito', () async {
-      final container = containerWith(
-        const ApiConfig(baseUrl: ' https://api.test/api/v1 ', apiKey: 'chave-teste'),
-      );
-      final dio = container.read(dioProvider);
-      final adapter = _RecordingAdapter();
-      dio.httpClientAdapter = adapter;
+    test(
+      'usa a baseUrl (sem espaços) e a chave do apiConfigProvider sobrescrito',
+      () async {
+        final container = containerWith(
+          const ApiConfig(
+            baseUrl: ' https://api.test/api/v1 ',
+            apiKey: 'chave-teste',
+          ),
+        );
+        final dio = container.read(dioProvider);
+        final adapter = _RecordingAdapter();
+        dio.httpClientAdapter = adapter;
 
-      expect(dio.options.baseUrl, 'https://api.test/api/v1');
+        expect(dio.options.baseUrl, 'https://api.test/api/v1');
 
-      await dio.get<dynamic>('/candidate/products');
+        await dio.get<dynamic>('/candidate/products');
 
-      expect(adapter.last!.uri.toString(), 'https://api.test/api/v1/candidate/products');
-      expect(adapter.last!.headers[ApiKeyInterceptor.headerName], 'chave-teste');
-    });
+        expect(
+          adapter.last!.uri.toString(),
+          'https://api.test/api/v1/candidate/products',
+        );
+        expect(
+          adapter.last!.headers[ApiKeyInterceptor.headerName],
+          'chave-teste',
+        );
+      },
+    );
 
     test('respeita um apiKeyReaderProvider sobrescrito', () async {
       final container = ProviderContainer(
@@ -93,7 +112,9 @@ void main() {
             const ApiConfig(baseUrl: 'https://api.test/api/v1', apiKey: ''),
           ),
           secureStorageProvider.overrideWithValue(InMemoryStore()),
-          apiKeyReaderProvider.overrideWithValue(() async => 'chave-do-storage'),
+          apiKeyReaderProvider.overrideWithValue(
+            () async => 'chave-do-storage',
+          ),
         ],
       );
       addTearDown(container.dispose);
@@ -103,7 +124,10 @@ void main() {
 
       await dio.get<dynamic>('/candidate/products');
 
-      expect(adapter.last!.headers[ApiKeyInterceptor.headerName], 'chave-do-storage');
+      expect(
+        adapter.last!.headers[ApiKeyInterceptor.headerName],
+        'chave-do-storage',
+      );
     });
 
     test('configura JSON e os timeouts', () {
@@ -125,14 +149,20 @@ void main() {
         const ApiConfig(baseUrl: 'https://api.test/api/v1', apiKey: 'chave'),
       );
 
-      expect(identical(container.read(dioProvider), container.read(dioProvider)), isTrue);
+      expect(
+        identical(container.read(dioProvider), container.read(dioProvider)),
+        isTrue,
+      );
     });
 
     test('fecha o Dio quando o container é descartado', () {
       final container = ProviderContainer(
         overrides: [
           apiConfigProvider.overrideWithValue(
-            const ApiConfig(baseUrl: 'https://api.test/api/v1', apiKey: 'chave'),
+            const ApiConfig(
+              baseUrl: 'https://api.test/api/v1',
+              apiKey: 'chave',
+            ),
           ),
           secureStorageProvider.overrideWithValue(InMemoryStore()),
         ],

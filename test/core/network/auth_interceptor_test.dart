@@ -26,7 +26,11 @@ class _Adapter implements HttpClientAdapter {
   ) async {
     requests.add(options);
     return ResponseBody.fromString(
-      jsonEncode({'status': status, 'message': 'msg', 'data': <String, dynamic>{}}),
+      jsonEncode({
+        'status': status,
+        'message': 'msg',
+        'data': <String, dynamic>{},
+      }),
       status,
       headers: {
         Headers.contentTypeHeader: [Headers.jsonContentType],
@@ -84,7 +88,10 @@ void main() {
     test('classifica as rotas pelo security do contrato', () {
       expect(ApiRoutes.authModeFor('/auth/login'), ApiAuthMode.login);
       expect(ApiRoutes.authModeFor('/candidate'), ApiAuthMode.apiKey);
-      expect(ApiRoutes.authModeFor('/candidate/products?page=2'), ApiAuthMode.apiKey);
+      expect(
+        ApiRoutes.authModeFor('/candidate/products?page=2'),
+        ApiAuthMode.apiKey,
+      );
       expect(ApiRoutes.authModeFor('/orders'), ApiAuthMode.bearer);
       expect(ApiRoutes.authModeFor('/auth/me'), ApiAuthMode.bearer);
       expect(ApiRoutes.authModeFor('/candidates-x'), ApiAuthMode.bearer);
@@ -96,7 +103,10 @@ void main() {
 
     await h.dio.get<dynamic>('/orders');
 
-    expect(h.adapter.requests.single.headers['Authorization'], 'Bearer tok-123');
+    expect(
+      h.adapter.requests.single.headers['Authorization'],
+      'Bearer tok-123',
+    );
     expect(h.adapter.requests.single.headers['X-Api-Key'], 'chave');
   });
 
@@ -111,22 +121,31 @@ void main() {
     }
   });
 
-  test('token vencido é barrado antes da rede e avisa sessão expirada', () async {
-    final h = build(
-      token: StoredToken(token: 'velho', expiresAt: now.subtract(const Duration(minutes: 1))),
-    );
+  test(
+    'token vencido é barrado antes da rede e avisa sessão expirada',
+    () async {
+      final h = build(
+        token: StoredToken(
+          token: 'velho',
+          expiresAt: now.subtract(const Duration(minutes: 1)),
+        ),
+      );
 
-    final error = await failureOf(h.dio.get<dynamic>('/orders'));
-    await pumpEventQueue();
+      final error = await failureOf(h.dio.get<dynamic>('/orders'));
+      await pumpEventQueue();
 
-    expect(h.adapter.requests, isEmpty);
-    expect(error.isUnauthorized, isTrue);
-    expect(emitted, [AuthFailure.sessionExpired]);
-  });
+      expect(h.adapter.requests, isEmpty);
+      expect(error.isUnauthorized, isTrue);
+      expect(emitted, [AuthFailure.sessionExpired]);
+    },
+  );
 
   test('token que vence em menos de 1 minuto também é barrado', () async {
     final h = build(
-      token: StoredToken(token: 't', expiresAt: now.add(const Duration(seconds: 30))),
+      token: StoredToken(
+        token: 't',
+        expiresAt: now.add(const Duration(seconds: 30)),
+      ),
     );
 
     await failureOf(h.dio.get<dynamic>('/orders'));
@@ -164,14 +183,17 @@ void main() {
     expect(emitted, [AuthFailure.invalidApiKey]);
   });
 
-  test('401 no login não emite evento (o repositório desempata E16/E27)', () async {
-    final h = build(status: 401);
+  test(
+    '401 no login não emite evento (o repositório desempata E16/E27)',
+    () async {
+      final h = build(status: 401);
 
-    await failureOf(h.dio.post<dynamic>('/auth/login'));
-    await pumpEventQueue();
+      await failureOf(h.dio.post<dynamic>('/auth/login'));
+      await pumpEventQueue();
 
-    expect(emitted, isEmpty);
-  });
+      expect(emitted, isEmpty);
+    },
+  );
 
   test('outros erros não emitem evento', () async {
     final h = build(token: validToken, status: 500);

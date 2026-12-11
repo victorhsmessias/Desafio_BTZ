@@ -24,8 +24,20 @@ void main() {
     });
 
     test('rejeita entradas inválidas', () {
-      for (final value in <Object?>['', 'abc', '1,50', '1.234', '18.', null, double.nan]) {
-        expect(() => Money.parseCents(value), throwsFormatException, reason: '$value');
+      for (final value in <Object?>[
+        '',
+        'abc',
+        '1,50',
+        '1.234',
+        '18.',
+        null,
+        double.nan,
+      ]) {
+        expect(
+          () => Money.parseCents(value),
+          throwsFormatException,
+          reason: '$value',
+        );
       }
     });
   });

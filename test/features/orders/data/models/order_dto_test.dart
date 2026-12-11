@@ -63,7 +63,10 @@ void main() {
     expect(order.itemsLoaded, isTrue);
     expect(order.items.map((i) => i.unitPriceCents), [1890, 1305]);
     expect(order.items.first.totalCents, 3780);
-    expect(order.items.fold<int>(0, (sum, i) => sum + i.totalCents), order.totalCents);
+    expect(
+      order.items.fold<int>(0, (sum, i) => sum + i.totalCents),
+      order.totalCents,
+    );
   });
 
   test('detalhe com lista de itens vazia conta como itens carregados', () {

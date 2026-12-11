@@ -18,10 +18,7 @@ abstract final class AppTypography {
 
   static const _tabular = [FontFeature.tabularFigures()];
 
-  static TextTheme textTheme({
-    required Color text,
-    required Color secondary,
-  }) {
+  static TextTheme textTheme({required Color text, required Color secondary}) {
     TextStyle style(
       double size,
       FontWeight weight, {
@@ -46,7 +43,12 @@ abstract final class AppTypography {
       headlineLarge: style(28, FontWeight.w800),
       headlineMedium: style(28, FontWeight.w800, height: 1.2),
       // 26 / 800, letterSpacing -0.02em
-      headlineSmall: style(26, FontWeight.w800, letterSpacing: -0.52, height: 1.2),
+      headlineSmall: style(
+        26,
+        FontWeight.w800,
+        letterSpacing: -0.52,
+        height: 1.2,
+      ),
       titleLarge: style(22, FontWeight.w800, features: _tabular, height: 1.2),
       titleMedium: style(17, FontWeight.w800, height: 1.3),
       titleSmall: style(15, FontWeight.w700, height: 1.3),
@@ -56,7 +58,12 @@ abstract final class AppTypography {
       labelLarge: style(15, FontWeight.w700),
       labelMedium: style(13, FontWeight.w700),
       // 12 / 700, maiúsculas (no widget), letterSpacing 0.06em
-      labelSmall: style(12, FontWeight.w700, letterSpacing: 0.72, color: secondary),
+      labelSmall: style(
+        12,
+        FontWeight.w700,
+        letterSpacing: 0.72,
+        color: secondary,
+      ),
     );
   }
 }
