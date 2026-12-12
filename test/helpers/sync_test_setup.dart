@@ -13,8 +13,9 @@ OrdersRepository ordersRepository({
   required AppDatabase db,
   DateTime Function()? clock,
   void Function()? onEnqueued,
+  String idPrefix = 'local',
 }) {
-  final newId = sequentialIds();
+  final newId = sequentialIds(idPrefix);
   return OrdersRepository(
     api: api,
     db: db,
@@ -31,17 +32,21 @@ SyncEngine ordersSyncEngine({
   required AppDatabase db,
   required String? Function() currentUser,
   required DateTime Function() clock,
+  void Function()? pause,
+  void Function(String message)? notify,
 }) {
   final queue = SyncQueueDao(db);
   return SyncEngine(
     queue: queue,
     currentUser: currentUser,
+    pause: pause ?? () {},
     clock: clock,
     handler: OrderSyncHandler(
       api: api,
       db: db,
       queue: queue,
       clock: clock,
+      notify: notify ?? (_) {},
       store: OrdersLocalStore(db: db, newId: () => 'engine-local'),
     ),
   );

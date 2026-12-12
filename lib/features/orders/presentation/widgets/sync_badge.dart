@@ -5,9 +5,10 @@ import '../../../../app/theme/app_spacing.dart';
 import '../../../../core/sync/sync_status.dart';
 
 class SyncBadge extends StatelessWidget {
-  const SyncBadge({super.key, required this.status});
+  const SyncBadge({super.key, required this.status, this.onTap});
 
   final SyncStatus status;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -20,8 +21,10 @@ class SyncBadge extends StatelessWidget {
         Icons.warning_amber_rounded,
       ),
     };
-    return Semantics(
+    final badge = Semantics(
       label: 'Sincronização: ${status.label}',
+      button: onTap == null ? null : true,
+      onTap: onTap,
       excludeSemantics: true,
       child: Container(
         padding: const EdgeInsets.symmetric(
@@ -44,6 +47,15 @@ class SyncBadge extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+    if (onTap == null) return badge;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: AppSizes.minTouch),
+        child: Center(widthFactor: 1, heightFactor: 1, child: badge),
       ),
     );
   }

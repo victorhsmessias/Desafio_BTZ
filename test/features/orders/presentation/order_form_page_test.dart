@@ -1,17 +1,24 @@
+import 'dart:async';
+
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:material_ui/material_ui.dart' show ButtonStyleButton, TextField;
+import 'package:material_ui/material_ui.dart' show Column, TextField;
 import 'package:mocktail/mocktail.dart';
 import 'package:pedidos_em_campo/app/router.dart';
 import 'package:pedidos_em_campo/core/database/app_database.dart';
+import 'package:pedidos_em_campo/core/network/api_envelope.dart';
 import 'package:pedidos_em_campo/core/network/api_exception.dart';
+import 'package:pedidos_em_campo/core/sync/sync_status.dart';
 import 'package:pedidos_em_campo/core/utils/formatters.dart';
+import 'package:pedidos_em_campo/features/catalog/domain/product.dart';
 import 'package:pedidos_em_campo/features/orders/domain/order.dart';
 import 'package:pedidos_em_campo/features/orders/domain/order_input.dart';
 import 'package:pedidos_em_campo/features/orders/domain/order_item.dart';
 import 'package:pedidos_em_campo/features/orders/domain/order_status.dart';
+import 'package:pedidos_em_campo/features/orders/presentation/order_detail_page.dart';
 
+import '../../../helpers/conflict_fixtures.dart';
 import '../../../helpers/fake_network.dart';
 import '../../../helpers/order_fixtures.dart';
 import '../../../helpers/orders_test_app.dart';
@@ -207,8 +214,8 @@ void main() {
   );
 
   testWidgets(
-    'recusa do servidor (422): o pedido fica salvo e o detalhe mostra '
-    'o motivo',
+    'recusa do servidor (422): o pedido fica salvo em conflito e o detalhe '
+    'mostra o motivo',
     (tester) async {
       await seedCatalog(tester);
       when(() => api.create(any())).thenThrow(
@@ -229,18 +236,14 @@ void main() {
       await tester.tap(find.text('Salvar pedido'));
       await settle(tester);
 
-      expect(find.text('Editar'), findsOneWidget);
-      expect(find.text('Não foi possível sincronizar'), findsOneWidget);
-      bool enabled(String label) => tester
-          .widget<ButtonStyleButton>(
-            find.ancestor(
-              of: find.text(label),
-              matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
-            ),
-          )
-          .enabled;
-      expect(enabled('Editar'), isTrue);
-      expect(enabled('Enviar pedido'), isFalse);
+      expect(find.byType(OrderDetailPage), findsOneWidget);
+      expect(find.text('Conflito com o servidor'), findsOneWidget);
+      expect(find.text('Resolver conflito'), findsOneWidget);
+      expect(find.text('Editar'), findsNothing);
+      expect(find.text('Enviar pedido'), findsNothing);
+      final row = await tester.runAsync(() => db.select(db.orders).getSingle());
+      expect(row!.syncStatus, SyncStatus.conflict);
+      expect(row.conflictReason, 'invalid');
       expect(
         find.textContaining('O produto selecionado está inativo.'),
         findsOneWidget,
@@ -341,5 +344,313 @@ void main() {
     expect(find.text('Café Torrado 500g'), findsOneWidget);
     expect(find.text('Pedido 1'), findsOneWidget);
     expect(find.text(Formatters.cents(22680)), findsNWidgets(2));
+  });
+
+  group('pedido em conflito', () {
+    const twoItems = OrderInput(
+      customer: OrderCustomer(uuid: 'cust-1', name: 'Mercearia Dona Rosa Ltda'),
+      notes: 'Entregar cedo',
+      items: [
+        OrderLineInput(
+          productUuid: 'prod-1',
+          productName: 'Café Torrado 500g',
+          quantity: 2,
+          unitPriceCents: 1890,
+        ),
+        OrderLineInput(
+          productUuid: 'prod-2',
+          productName: 'Feijão Carioca 1kg',
+          quantity: 5,
+          unitPriceCents: 849,
+        ),
+      ],
+    );
+
+    Future<String> seedRefused(WidgetTester tester) async {
+      await seedCatalog(tester);
+      final localId = await tester.runAsync(
+        () => seedRefusedCreate(
+          db,
+          input: twoItems,
+          fields: const {
+            'items.1.product_uuid': ['O produto foi desativado.'],
+          },
+        ),
+      );
+      return localId!;
+    }
+
+    Finder lineOf(String product) =>
+        find.ancestor(of: find.text(product), matching: find.byType(Column));
+
+    testWidgets('recusado na validação: abre com o erro na linha do item certo '
+        'e atualiza o catálogo', (tester) async {
+      final localId = await seedRefused(tester);
+      await pumpForm(tester, location: AppRoutes.editOrderPath(localId));
+      await settle(tester);
+
+      expect(find.text('O servidor recusou o pedido'), findsOneWidget);
+      expect(find.text('O produto foi desativado.'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: lineOf('Feijão Carioca 1kg').first,
+          matching: find.text('O produto foi desativado.'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: lineOf('Café Torrado 500g').first,
+          matching: find.text('O produto foi desativado.'),
+        ),
+        findsNothing,
+      );
+      verify(() => catalog.products(page: any(named: 'page')))
+          .called(greaterThanOrEqualTo(1));
+      verifyNever(() => api.create(any()));
+    });
+
+    testWidgets('mexer no item limpa o erro dele, e salvar a correção envia o '
+        'pedido', (tester) async {
+      final localId = await seedRefused(tester);
+      when(() => api.create(any())).thenAnswer((_) async => orderDto(1));
+      when(
+        () => api.list(
+          page: any(named: 'page'),
+          perPage: any(named: 'perPage'),
+          status: any(named: 'status'),
+        ),
+      ).thenAnswer((_) async => pageOf([orderDto(1)]));
+      await pumpForm(tester, location: AppRoutes.editOrderPath(localId));
+      await settle(tester);
+
+      await tester.tap(find.byTooltip('Diminuir Feijão Carioca 1kg'));
+      await settle(tester);
+      expect(find.text('O produto foi desativado.'), findsNothing);
+
+      await tester.tap(find.text('Salvar pedido'));
+      await settle(tester);
+
+      final input =
+          verify(() => api.create(captureAny())).captured.single as OrderInput;
+      expect(input.items.map((i) => i.quantity), [2, 4]);
+      final row = await tester.runAsync(() => db.select(db.orders).getSingle());
+      expect(row!.syncStatus, SyncStatus.synced);
+      expect(row.localId, localId);
+      expect(row.conflictReason, isNull);
+    });
+
+    testWidgets('salvar a correção sem rede: volta a pendente, na fila e sem '
+        'conflito', (tester) async {
+      final localId = await seedRefused(tester);
+      await pumpForm(
+        tester,
+        location: AppRoutes.editOrderPath(localId),
+        network: FakeNetwork(up: false),
+      );
+      await settle(tester);
+
+      await tester.tap(find.byTooltip('Aumentar Feijão Carioca 1kg'));
+      await settle(tester);
+      await tester.tap(find.text('Salvar pedido'));
+      await settle(tester);
+
+      final (row, item) = (await tester.runAsync(
+        () async => (
+          await db.select(db.orders).getSingle(),
+          await db.select(db.syncQueue).getSingle(),
+        ),
+      ))!;
+      expect(row.syncStatus, SyncStatus.pending);
+      expect(row.conflictReason, isNull);
+      expect(row.conflictServerJson, isNull);
+      expect(row.lastError, isNull);
+      expect(item.operation, SyncOperation.create);
+      expect(item.lastError, isNull);
+      expect(item.attempts, 0);
+      verifyNever(() => api.create(any()));
+    });
+
+    testWidgets('já marcado como enviado no aparelho, também abre para '
+        'correção', (tester) async {
+      await seedCatalog(tester);
+      final localId = (await tester.runAsync(
+        () => seedConflict(
+          db,
+          base: orderDto(1, items: const [coffee]),
+          change: (r, id) async {
+            await r.updateOrder(
+              ownerUuid: seller.uuid,
+              localId: id,
+              input: coffeeInput(2),
+            );
+            await r.changeStatus(
+              ownerUuid: seller.uuid,
+              localId: id,
+              target: OrderStatus.sent,
+            );
+          },
+          error: httpError(
+            422,
+            fields: const {
+              'notes': ['Observação inválida.'],
+            },
+          ),
+          server: orderDto(1, items: const [coffee]),
+        ),
+      ))!;
+      await pumpForm(tester, location: AppRoutes.editOrderPath(localId));
+      await settle(tester);
+
+      expect(find.text('Salvar pedido'), findsOneWidget);
+      expect(find.text('Observação inválida.'), findsOneWidget);
+    });
+
+    testWidgets('produto inativado no servidor fica marcado quando o catálogo '
+        'termina de atualizar', (tester) async {
+      final localId = await seedRefused(tester);
+      const meta = PageMeta(
+        currentPage: 1,
+        perPage: 100,
+        total: 2,
+        lastPage: 1,
+      );
+      when(() => catalog.products(page: any(named: 'page'))).thenAnswer(
+        (_) async => const Paged(
+          items: [
+            Product(
+              uuid: 'prod-1',
+              sku: 'CAFE-500',
+              name: 'Café Torrado 500g',
+              unit: ProductUnit.un,
+              priceCents: 1890,
+              active: true,
+            ),
+            Product(
+              uuid: 'prod-2',
+              sku: 'FEIJ-1KG',
+              name: 'Feijão Carioca 1kg',
+              unit: ProductUnit.un,
+              priceCents: 849,
+              active: false,
+            ),
+          ],
+          meta: meta,
+        ),
+      );
+      await pumpForm(tester, location: AppRoutes.editOrderPath(localId));
+      await settle(tester, frames: 20);
+
+      await tester.tap(find.byTooltip('Diminuir Feijão Carioca 1kg'));
+      await settle(tester);
+      await tester.tap(find.text('Salvar pedido'));
+      await settle(tester);
+
+      verifyNever(() => api.create(any()));
+      expect(find.text('Salvar pedido'), findsOneWidget);
+    });
+
+    testWidgets('conflito que surge com o formulário aberto: salvar guarda o '
+        'que foi digitado e abre a tela de conflito', (tester) async {
+      await seedCatalog(tester);
+      final base = orderDto(1, items: const [coffee]);
+      final server = orderDto(1, version: 2, items: const [sugar]);
+      when(() => api.get('srv-1')).thenAnswer((_) async => base);
+      final localId = (await tester.runAsync(() async {
+        when(
+          () => api.list(
+            page: any(named: 'page'),
+            perPage: any(named: 'perPage'),
+            status: any(named: 'status'),
+          ),
+        ).thenAnswer((_) async => pageOf([base]));
+        final repository = ordersRepository(api: api, db: db);
+        await repository.fetchPage(ownerUuid: seller.uuid, page: 1);
+        final row = await db.select(db.orders).getSingle();
+        await repository.fetchDetail(
+          ownerUuid: seller.uuid,
+          localId: row.localId,
+        );
+        return row.localId;
+      }))!;
+      await pumpForm(tester, location: AppRoutes.editOrderPath(localId));
+      await settle(tester);
+      await tester.tap(find.byTooltip('Aumentar Café Torrado 500g'));
+      await settle(tester);
+
+      var inConflict = false;
+      unawaited(
+        seedConflict(
+          db,
+          base: base,
+          change: (r, id) => r.updateOrder(
+            ownerUuid: seller.uuid,
+            localId: id,
+            input: coffeeInput(2),
+          ),
+          error: httpError(409),
+          server: server,
+        ).then((_) => inConflict = true),
+      );
+      await settle(tester, frames: 40);
+      expect(inConflict, isTrue);
+      await settle(tester);
+      await tester.tap(find.text('Salvar pedido'));
+      await settle(tester, frames: 20);
+
+      expect(find.text('Resolver conflito'), findsOneWidget);
+      expect(
+        find.text(
+          'Alterações salvas no aparelho. Resolva o conflito para enviar.',
+        ),
+        findsOneWidget,
+      );
+      final (row, item) = (await tester.runAsync(
+        () async => (
+          await db.select(db.orders).getSingle(),
+          await db.select(db.orderItems).getSingle(),
+        ),
+      ))!;
+      expect(row.syncStatus, SyncStatus.conflict);
+      expect(item.quantity, coffee.quantity + 1);
+    });
+
+    for (final (name, error, server) in [
+      (
+        'mudou no servidor',
+        httpError(409),
+        orderDto(1, version: 2, items: const [sugar]),
+      ),
+      ('excluído no servidor', httpError(404), null),
+    ]) {
+      testWidgets('$name: não abre para edição e pede para resolver '
+          'antes', (tester) async {
+        await seedCatalog(tester);
+        final localId = (await tester.runAsync(
+          () => seedConflict(
+            db,
+            base: orderDto(1, items: const [coffee]),
+            change: (r, id) => r.updateOrder(
+              ownerUuid: seller.uuid,
+              localId: id,
+              input: coffeeInput(2),
+            ),
+            error: error,
+            server: server,
+          ),
+        ))!;
+        await pumpForm(tester, location: AppRoutes.editOrderPath(localId));
+        await settle(tester);
+
+        expect(find.text('Salvar pedido'), findsNothing);
+        expect(
+          find.text(
+            'Este pedido está em conflito com o servidor. Resolva o conflito '
+            'antes de continuar.',
+          ),
+          findsOneWidget,
+        );
+      });
+    }
   });
 }

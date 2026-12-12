@@ -46,6 +46,18 @@ void main() {
       );
     });
 
+    test('conflito pede para resolver antes, e o que mudou de novo pede para '
+        'conferir', () {
+      expect(
+        orderErrorMessage(const OrderConflictException('local-1')),
+        contains('Resolva o conflito antes de continuar.'),
+      );
+      expect(
+        orderErrorMessage(const OrderConflictChangedException('local-1')),
+        contains('mudou de novo no servidor'),
+      );
+    });
+
     test('404 diz que o pedido não existe mais', () {
       expect(
         orderErrorMessage(const OrderNotFoundException('local-1')),

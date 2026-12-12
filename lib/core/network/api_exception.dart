@@ -75,6 +75,9 @@ class ApiException implements Exception {
       isRateLimited ||
       isServerError;
 
+  bool get isRefusal =>
+      !isRetryable && !isUnauthorized && kind != ApiErrorKind.cancelled;
+
   static Map<String, List<String>> _parseFieldErrors(Object? raw) {
     if (raw is! Map) return const {};
     final result = <String, List<String>>{};

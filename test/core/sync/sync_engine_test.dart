@@ -12,6 +12,7 @@ import 'package:pedidos_em_campo/core/sync/sync_status.dart';
 import 'package:pedidos_em_campo/features/orders/data/models/order_dto.dart';
 import 'package:pedidos_em_campo/features/orders/data/orders_api.dart';
 import 'package:pedidos_em_campo/features/orders/data/orders_repository.dart';
+import 'package:pedidos_em_campo/features/orders/domain/conflict_reason.dart';
 import 'package:pedidos_em_campo/features/orders/domain/order.dart';
 import 'package:pedidos_em_campo/features/orders/domain/order_input.dart';
 import 'package:pedidos_em_campo/features/orders/domain/order_status.dart';
@@ -51,6 +52,7 @@ void main() {
   late SyncQueueDao queue;
   late SyncEngine engine;
   late DateTime now;
+  late int pauses;
   String? user;
 
   setUpAll(() {
@@ -63,6 +65,7 @@ void main() {
     api = _MockOrdersApi();
     now = fixtureBase;
     user = _owner;
+    pauses = 0;
     queue = SyncQueueDao(db);
     repository = ordersRepository(api: api, db: db, clock: () => now);
     engine = ordersSyncEngine(
@@ -70,6 +73,7 @@ void main() {
       db: db,
       currentUser: () => user,
       clock: () => now,
+      pause: () => pauses++,
     );
   });
   tearDown(() => db.close());
@@ -188,18 +192,6 @@ void main() {
         expect(await queue.forUser(_owner), isEmpty);
       },
     );
-
-    test('delete com 409 para e mantém o pedido no aparelho', () async {
-      final localId = await seed(orderDto(1, version: 2, items: [coffee]));
-      await remove(localId);
-      when(() => api.delete(any(), version: any(named: 'version')))
-          .thenThrow(_http(409));
-
-      await engine.run();
-
-      expect((await row(localId))!.lastError, isNotNull);
-      expect((await queue.forOrder(localId)).single.isStopped, isTrue);
-    });
 
     test('resposta sem itens mantém os itens do aparelho', () async {
       final localId = await seed(orderDto(1, items: [coffee]));
@@ -367,10 +359,14 @@ void main() {
     });
   });
 
-  group('erros que param o pedido', () {
-    for (final status in [403, 404, 409, 422]) {
-      test('$status: grava last_error, para só aquele pedido e não repete nem '
-          'com ignoreBackoff', () async {
+  group('recusas do servidor', () {
+    for (final (status, reason) in [
+      (404, ConflictReason.deleted),
+      (409, ConflictReason.stale),
+      (422, ConflictReason.invalid),
+    ]) {
+      test('$status: vira conflito, para só aquele pedido e não repete nem com '
+          'ignoreBackoff', () async {
         final stopped = await seed(orderDto(1, items: [coffee]));
         await edit(stopped, 2);
         await send(stopped);
@@ -387,28 +383,63 @@ void main() {
           () => api.changeStatus(any(), any(), version: any(named: 'version')),
         );
         expect(result.nextAttemptAt, isNull);
+        expect(result.networkFailed, isFalse);
+        expect(pauses, 0);
         final saved = (await row(stopped))!;
-        expect(saved.syncStatus, SyncStatus.pending);
+        expect(saved.syncStatus, SyncStatus.conflict);
+        expect(saved.conflictReason, reason.value);
         expect(saved.lastError, isNotEmpty);
         expect(await queue.forOrder(stopped), hasLength(2));
         expect((await row(other))!.syncStatus, SyncStatus.synced);
       });
     }
 
-    test('422 guarda as mensagens dos campos', () async {
-      final localId = await create();
-      onCreate(
-        () => throw _http(
-          422,
-          fields: {
-            'items.0.product_uuid': ['O produto foi excluído.'],
-          },
-        ),
-      );
+    test('403: descarta a ação, sem travar os outros pedidos', () async {
+      final refused = await seed(orderDto(1, items: [coffee]));
+      await send(refused);
+      final other = await create();
+      onStatus(() => throw _http(403));
+      onCreate(() => orderDto(2));
 
       await engine.run();
+      await engine.run(ignoreBackoff: true);
 
-      expect((await row(localId))!.lastError, 'O produto foi excluído.');
+      verify(
+        () => api.changeStatus(any(), any(), version: any(named: 'version')),
+      ).called(1);
+      final saved = (await row(refused))!;
+      expect(saved.status, OrderStatus.draft);
+      expect(saved.syncStatus, SyncStatus.synced);
+      expect(await queue.forOrder(refused), isEmpty);
+      expect((await row(other))!.syncStatus, SyncStatus.synced);
+    });
+
+    test('400 na edição: guarda o motivo e tenta de novo em backoff, sem '
+        'virar conflito nem prender o pedido', () async {
+      final localId = await seed(orderDto(1, items: [coffee]));
+      await edit(localId, 2);
+      await send(localId);
+      onUpdate(() => throw _http(400));
+
+      final result = await engine.run();
+
+      expect(result.nextAttemptAt, now.add(const Duration(seconds: 2)));
+      final refused = (await row(localId))!;
+      expect(refused.syncStatus, SyncStatus.pending);
+      expect(refused.lastError, isNotEmpty);
+      expect((await queue.forOrder(localId)).first.isStopped, isFalse);
+
+      now = result.nextAttemptAt!;
+      onUpdate(() => orderDto(1, version: 2, items: [coffee]));
+      onStatus(
+        () =>
+            orderDto(1, version: 3, status: OrderStatus.sent, items: [coffee]),
+      );
+      await engine.run();
+
+      final saved = (await row(localId))!;
+      expect(saved.syncStatus, SyncStatus.synced);
+      expect(saved.lastError, isNull);
     });
 
     test(
@@ -426,6 +457,42 @@ void main() {
     );
   });
 
+  test('outro usuário entra durante o envio: a recusa não é decidida com o '
+      'token dele', () async {
+    final localId = await seed(orderDto(1, items: [coffee]));
+    await edit(localId, 2);
+    clearInteractions(api);
+    onUpdate(() {
+      user = 'user-2';
+      throw _http(409);
+    });
+
+    await engine.run();
+
+    verifyNever(() => api.get(any()));
+    final saved = (await row(localId))!;
+    expect(saved.syncStatus, SyncStatus.pending);
+    expect(saved.conflictReason, isNull);
+    expect((await queue.forOrder(localId)).single.isStopped, isFalse);
+    expect(pauses, 0);
+  });
+
+  test(
+    '401 do usuário que já saiu não pausa a sessão de quem entrou',
+    () async {
+      await create();
+      onCreate(() {
+        user = 'user-2';
+        throw _http(401);
+      });
+
+      await engine.run();
+
+      expect(pauses, 0);
+      expect(await queue.forUser(_owner), hasLength(1));
+    },
+  );
+
   test('401 encerra a execução sem apagar nada e a fila retoma depois do '
       'login', () async {
     final first = await create(1);
@@ -434,10 +501,14 @@ void main() {
 
     final result = await engine.run();
 
+    expect(pauses, 1);
     expect(result.nextAttemptAt, isNull, reason: 'quem retoma é o login');
     verify(() => api.create(any())).called(1);
     expect(await queue.forUser(_owner), hasLength(2));
     expect((await queue.forOrder(first)).single.lastError, isNotNull);
+    for (final localId in [first, second]) {
+      expect((await row(localId))!.syncStatus, SyncStatus.pending);
+    }
 
     user = null;
     await engine.run();

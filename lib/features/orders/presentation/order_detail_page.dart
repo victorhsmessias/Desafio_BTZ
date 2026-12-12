@@ -10,6 +10,8 @@ import '../../../app/theme/app_typography.dart';
 import '../../../app/widgets/minute_ticker.dart';
 import '../../../app/widgets/notice_banner.dart';
 import '../../../core/sync/connectivity.dart';
+import '../../../core/sync/sync_pause.dart';
+import '../../../core/sync/sync_status.dart';
 import '../../../core/utils/formatters.dart';
 import '../../auth/presentation/session_notifier.dart';
 import '../domain/order.dart';
@@ -37,6 +39,8 @@ class OrderDetailPage extends ConsumerWidget {
     final actions = ref.watch(orderActionsProvider(localId));
     final user = ref.watch(currentUserProvider);
     final online = ref.watch(onlineProvider);
+    final paused = ref.watch(syncPauseProvider);
+    void resolve() => context.push(AppRoutes.orderConflictPath(localId));
 
     ref.listen(orderActionsProvider(localId), (previous, next) {
       if (!next.hasError || next.isLoading) return;
@@ -101,6 +105,8 @@ class OrderDetailPage extends ConsumerWidget {
           detail: value,
           fetch: fetch,
           online: online,
+          paused: paused,
+          onResolve: resolve,
           onRetry: ref.read(orderDetailFetchProvider(localId).notifier).retry,
         ),
         AsyncValue(hasError: true) => _CenteredState(
@@ -144,6 +150,7 @@ class OrderDetailPage extends ConsumerWidget {
                   context.push(AppRoutes.editOrderPath(order.order.localId)),
               onSend: () => _send(context, ref),
               onInvoice: () => _invoice(context, ref),
+              onResolve: resolve,
             ),
     );
   }
@@ -304,12 +311,16 @@ class _DetailBody extends StatelessWidget {
     required this.detail,
     required this.fetch,
     required this.online,
+    required this.paused,
+    required this.onResolve,
     required this.onRetry,
   });
 
   final OrderDetail detail;
   final AsyncValue<void> fetch;
   final bool online;
+  final bool paused;
+  final VoidCallback onResolve;
   final VoidCallback onRetry;
 
   @override
@@ -319,17 +330,33 @@ class _DetailBody extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.screen),
       children: [
-        _CustomerCard(detail: detail),
+        _CustomerCard(detail: detail, onResolve: onResolve),
         const SizedBox(height: AppSpacing.md),
+        if (order.hasConflict) ...[
+          NoticeBanner(
+            type: NoticeType.error,
+            icon: Icons.warning_amber_rounded,
+            title: 'Conflito com o servidor',
+            message: [
+              ?order.lastError,
+              'A sua versão continua salva no aparelho.',
+            ].join('\n'),
+          ),
+          const SizedBox(height: AppSpacing.md),
+        ],
         if (order.isPending) ...[
-          _PendingNotice(error: order.lastError, online: online),
+          _PendingNotice(
+            error: order.lastError,
+            online: online,
+            paused: paused,
+          ),
           const SizedBox(height: AppSpacing.md),
         ],
         if (order.itemsLoaded)
           _ItemsCard(items: order.items, skuByProduct: detail.skuByProduct)
         else if (fetch.isLoading)
           const _ItemsLoading()
-        else
+        else if (!order.hasConflict)
           _ItemsError(onRetry: onRetry),
         if (notes.isNotEmpty) ...[
           const SizedBox(height: AppSpacing.md),
@@ -341,10 +368,15 @@ class _DetailBody extends StatelessWidget {
 }
 
 class _PendingNotice extends StatelessWidget {
-  const _PendingNotice({required this.error, required this.online});
+  const _PendingNotice({
+    required this.error,
+    required this.online,
+    required this.paused,
+  });
 
   final String? error;
   final bool online;
+  final bool paused;
 
   @override
   Widget build(BuildContext context) {
@@ -360,7 +392,9 @@ class _PendingNotice extends StatelessWidget {
       type: NoticeType.warning,
       icon: Icons.cloud_upload_outlined,
       title: 'Salvo no aparelho',
-      message: online
+      message: paused
+          ? 'O envio está pausado até a chave da API ser atualizada.'
+          : online
           ? 'Será enviado em instantes.'
           : 'Será enviado quando a internet voltar.',
     );
@@ -368,9 +402,10 @@ class _PendingNotice extends StatelessWidget {
 }
 
 class _CustomerCard extends StatelessWidget {
-  const _CustomerCard({required this.detail});
+  const _CustomerCard({required this.detail, required this.onResolve});
 
   final OrderDetail detail;
+  final VoidCallback onResolve;
 
   static const _iconBox = 48.0;
 
@@ -423,9 +458,13 @@ class _CustomerCard extends StatelessWidget {
             Wrap(
               spacing: AppSpacing.sm,
               runSpacing: AppSpacing.xs,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 StatusChip(status: order.status),
-                SyncBadge(status: order.syncStatus),
+                SyncBadge(
+                  status: order.syncStatus,
+                  onTap: order.hasConflict ? onResolve : null,
+                ),
               ],
             ),
           ],
@@ -638,6 +677,7 @@ class _ActionBar extends StatelessWidget {
     required this.onEdit,
     required this.onSend,
     required this.onInvoice,
+    required this.onResolve,
   });
 
   final Order order;
@@ -646,6 +686,7 @@ class _ActionBar extends StatelessWidget {
   final VoidCallback onEdit;
   final VoidCallback onSend;
   final VoidCallback onInvoice;
+  final VoidCallback onResolve;
 
   @override
   Widget build(BuildContext context) {
@@ -656,6 +697,7 @@ class _ActionBar extends StatelessWidget {
     final canEdit = permissions?.canEdit ?? false;
     final canSend = permissions?.canSend ?? false;
     final canInvoice = permissions?.canInvoice ?? false;
+    final estimated = order.syncStatus != SyncStatus.synced;
 
     Widget progressOr(IconData icon) => busy
         ? SizedBox.square(
@@ -691,12 +733,12 @@ class _ActionBar extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          order.isPending ? 'Total estimado' : 'Total',
+                          estimated ? 'Total estimado' : 'Total',
                           style: text.body.copyWith(
                             color: palette.textSecondary,
                           ),
                         ),
-                        if (order.isPending)
+                        if (estimated)
                           Text(
                             'Confirmado ao sincronizar',
                             style: text.caption,
@@ -707,6 +749,14 @@ class _ActionBar extends StatelessWidget {
                   Text(Formatters.cents(order.totalCents), style: text.value),
                 ],
               ),
+              if (order.hasConflict) ...[
+                const SizedBox(height: AppSpacing.md),
+                FilledButton.icon(
+                  onPressed: onResolve,
+                  icon: const Icon(Icons.compare_arrows_rounded),
+                  label: const Text('Resolver conflito'),
+                ),
+              ],
               if (canEdit || canSend || canInvoice) ...[
                 const SizedBox(height: AppSpacing.md),
                 Row(

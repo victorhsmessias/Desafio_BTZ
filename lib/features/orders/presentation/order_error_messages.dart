@@ -4,6 +4,7 @@ import '../domain/order_failures.dart';
 String orderErrorMessage(Object error) => switch (error) {
   OrderValidationException(general: final general) when general.isNotEmpty =>
     general.join('\n'),
+  OrderValidationException(hasFieldErrors: false, :final message?) => message,
   OrderValidationException() =>
     'O servidor recusou alguns dados. Confira os campos destacados.',
   OrderTransitionException() =>
@@ -11,6 +12,12 @@ String orderErrorMessage(Object error) => switch (error) {
   OrderSyncStoppedException() =>
     'O servidor recusou a última mudança deste pedido. Corrija o pedido antes '
         'de continuar.',
+  OrderConflictException() =>
+    'Este pedido está em conflito com o servidor. Resolva o conflito antes de '
+        'continuar.',
+  OrderConflictChangedException() =>
+    'O pedido mudou de novo no servidor. Confira as diferenças antes de '
+        'escolher.',
   OrderNotFoundException() =>
     'Este pedido não existe mais. Ele pode ter sido excluído no servidor.',
   OrderNotEditableException(itemsMissing: true) =>

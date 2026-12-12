@@ -2,9 +2,11 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:pedidos_em_campo/core/network/auth_events.dart';
 import 'package:pedidos_em_campo/core/sync/connectivity.dart';
 import 'package:pedidos_em_campo/core/sync/sync_engine.dart';
 import 'package:pedidos_em_campo/core/sync/sync_notifier.dart';
+import 'package:pedidos_em_campo/core/sync/sync_pause.dart';
 import 'package:pedidos_em_campo/core/utils/clock.dart';
 import 'package:pedidos_em_campo/features/auth/domain/auth_user.dart';
 import 'package:pedidos_em_campo/features/auth/presentation/session_notifier.dart';
@@ -180,6 +182,62 @@ void main() {
       async.elapse(const Duration(seconds: 5));
       expect(c.read(onlineProvider), isTrue);
       expect(runs, [true]);
+    });
+  });
+
+  group('fila pausada', () {
+    test('não envia por timer, ação, rede nem pull-to-refresh; o novo login '
+        'libera', () {
+      fakeAsync((async) {
+        result = SyncRunResult(
+          nextAttemptAt: start.add(const Duration(seconds: 4)),
+        );
+        final c = open(async);
+        runs.clear();
+        result = const SyncRunResult();
+
+        c.read(syncPauseProvider.notifier).pause();
+        async.elapse(const Duration(minutes: 10));
+        expect(runs, isEmpty, reason: 'timer do backoff');
+
+        c.read(syncProvider.notifier).request();
+        async.flushMicrotasks();
+        expect(runs, isEmpty, reason: 'ação do usuário');
+
+        network.change(up: false);
+        async.flushMicrotasks();
+        network.change(up: true);
+        async.flushMicrotasks();
+        expect(c.read(onlineProvider), isTrue);
+        expect(runs, isEmpty, reason: 'volta da rede');
+
+        c.read(syncProvider.notifier).syncNow();
+        async.flushMicrotasks();
+        expect(runs, isEmpty, reason: 'pull-to-refresh');
+
+        c.read(_userProvider.notifier).set(null);
+        async.elapse(Duration.zero);
+        c.read(_userProvider.notifier).set(_user);
+        async.elapse(Duration.zero);
+        expect(runs, [false]);
+      });
+    });
+
+    test('a chave recusada cancela o backoff já agendado', () {
+      fakeAsync((async) {
+        result = SyncRunResult(
+          nextAttemptAt: start.add(const Duration(seconds: 4)),
+        );
+        final c = open(async);
+        runs.clear();
+        result = const SyncRunResult();
+
+        c.read(authEventsProvider).emit(AuthFailure.invalidApiKey);
+        async.elapse(const Duration(minutes: 1));
+
+        expect(c.read(syncPauseProvider), isTrue);
+        expect(runs, isEmpty);
+      });
     });
   });
 }

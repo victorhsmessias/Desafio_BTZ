@@ -37,6 +37,15 @@ abstract final class Formatters {
     return local.year == current.year ? dayMonth(local) : date(local);
   }
 
+  static String moment(DateTime value, DateTime now) {
+    final local = value.toLocal();
+    final current = now.toLocal();
+    if (_daysBetween(local, current) == 0) return time(local);
+    return local.year == current.year
+        ? '${dayMonth(local)}, ${time(local)}'
+        : date(local);
+  }
+
   static String elapsed(DateTime value, DateTime now) {
     final diff = now.difference(value);
     if (diff.isNegative || diff < const Duration(minutes: 1)) return 'agora';

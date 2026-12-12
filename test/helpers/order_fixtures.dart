@@ -73,7 +73,7 @@ const sugar = OrderItem(
   position: 2,
 );
 
-String Function() sequentialIds() {
+String Function() sequentialIds([String prefix = 'local']) {
   var next = 0;
-  return () => 'local-${++next}';
+  return () => '$prefix-${++next}';
 }

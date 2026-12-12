@@ -6,8 +6,13 @@ import '../../../core/database/database_provider.dart';
 import '../../../core/network/api_envelope.dart';
 import '../../../core/sync/sync_status.dart';
 import '../../../core/utils/id_generator.dart';
+import '../domain/conflict_reason.dart';
+import '../domain/order.dart';
+import '../domain/order_conflict.dart';
 import '../domain/order_input.dart';
+import '../domain/order_item.dart';
 import '../domain/order_status.dart';
+import 'models/conflict_snapshot.dart';
 import 'models/order_dto.dart';
 
 class OrdersLocalStore {
@@ -22,6 +27,17 @@ class OrdersLocalStore {
                 o.ownerUserUuid.equals(ownerUuid) & o.localId.equals(localId),
           ))
           .getSingleOrNull();
+
+  Future<List<OrderItemRow>> items(String localId) =>
+      (_db.select(_db.orderItems)
+            ..where((i) => i.orderLocalId.equals(localId))
+            ..orderBy([(i) => OrderingTerm.asc(i.position)]))
+          .get();
+
+  Future<Order?> load(String ownerUuid, String localId) async {
+    final row = await find(ownerUuid, localId);
+    return row == null ? null : toOrder(row, await items(localId));
+  }
 
   Future<OrderRow?> findByServerUuid(String ownerUuid, String serverUuid) =>
       (_db.select(_db.orders)..where(
@@ -132,6 +148,32 @@ class OrdersLocalStore {
     );
   }
 
+  Future<ConflictReason?> classify(
+    String ownerUuid,
+    String localId,
+    OrderDto server, {
+    required bool isDelete,
+  }) async => classifyConflict(
+    mine: (await load(ownerUuid, localId))!,
+    server: server.toDomain(localId: localId, ownerUserUuid: ownerUuid),
+    isDelete: isDelete,
+  );
+
+  Future<void> markConflict(
+    String localId, {
+    required ConflictReason reason,
+    required ConflictSnapshot snapshot,
+    required String message,
+  }) => update(
+    localId,
+    OrdersCompanion(
+      syncStatus: const Value(SyncStatus.conflict),
+      conflictReason: Value(reason.value),
+      conflictServerJson: Value(snapshot.encode()),
+      lastError: Value(message),
+    ),
+  );
+
   Future<void> _write(
     String ownerUuid,
     String localId,
@@ -231,6 +273,43 @@ class OrdersLocalStore {
     }
     await delete.go();
   }
+
+  static Order toOrder(OrderRow r, [List<OrderItemRow>? items]) => Order(
+    localId: r.localId,
+    serverUuid: r.serverUuid,
+    ownerUserUuid: r.ownerUserUuid,
+    status: r.status,
+    customer: OrderCustomer(
+      uuid: r.customerUuid,
+      name: r.customerName,
+      document: r.customerDocument,
+    ),
+    seller: r.sellerUuid == null
+        ? null
+        : OrderSeller(uuid: r.sellerUuid!, name: r.sellerName ?? ''),
+    notes: r.notes,
+    totalCents: r.totalCents,
+    version: r.version,
+    createdAt: r.createdAt,
+    updatedAt: r.updatedAt,
+    itemsLoaded: r.itemsLoaded,
+    syncStatus: r.syncStatus,
+    conflictReason: r.conflictReason == null
+        ? null
+        : ConflictReason.fromValue(r.conflictReason!),
+    lastError: r.lastError,
+    items: [
+      for (final i in items ?? const <OrderItemRow>[])
+        OrderItem(
+          productUuid: i.productUuid,
+          productName: i.productName,
+          quantity: i.quantity,
+          unitPriceCents: i.unitPriceCents,
+          totalCents: i.totalCents,
+          position: i.position,
+        ),
+    ],
+  );
 }
 
 final ordersLocalStoreProvider = Provider<OrdersLocalStore>(

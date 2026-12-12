@@ -28,9 +28,19 @@ class SyncQueueDao {
 
   Stream<int> watchPendingOrders(String userUuid) {
     final count = _db.syncQueue.orderLocalId.count(distinct: true);
-    final query = _db.selectOnly(_db.syncQueue)
-      ..addColumns([count])
-      ..where(_db.syncQueue.userUuid.equals(userUuid));
+    final query =
+        _db.selectOnly(_db.syncQueue).join([
+            innerJoin(
+              _db.orders,
+              _db.orders.localId.equalsExp(_db.syncQueue.orderLocalId),
+              useColumns: false,
+            ),
+          ])
+          ..addColumns([count])
+          ..where(
+            _db.syncQueue.userUuid.equals(userUuid) &
+                _db.orders.syncStatus.equalsValue(SyncStatus.conflict).not(),
+          );
     return query.map((row) => row.read(count) ?? 0).watchSingle();
   }
 
@@ -69,6 +79,10 @@ class SyncQueueDao {
 
   Future<void> remove(int id) =>
       (_db.delete(_db.syncQueue)..where((q) => q.id.equals(id))).go();
+
+  Future<void> clearOrder(String orderLocalId) => (_db.delete(
+    _db.syncQueue,
+  )..where((q) => q.orderLocalId.equals(orderLocalId))).go();
 
   Future<void> markAttempt(SyncQueueRow item) =>
       _update(item.id, SyncQueueCompanion(attempts: Value(item.attempts + 1)));

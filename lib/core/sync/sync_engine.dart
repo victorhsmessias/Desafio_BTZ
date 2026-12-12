@@ -10,11 +10,13 @@ import 'sync_queue_dao.dart';
 abstract interface class SyncHandler {
   Future<void> send(SyncQueueRow item);
 
-  Future<void> recordFailure(
+  Future<void> postpone(
     SyncQueueRow item,
     ApiException error, {
-    DateTime? nextAttemptAt,
+    required DateTime nextAttemptAt,
   });
+
+  Future<void> reject(SyncQueueRow item, ApiException error);
 }
 
 @immutable
@@ -30,6 +32,7 @@ class SyncEngine {
     required this._queue,
     required this._handler,
     required this._currentUser,
+    required this._pause,
     required this._clock,
   });
 
@@ -41,6 +44,8 @@ class SyncEngine {
   /// Lido antes de cada item, para a fila de um usuário nunca sair com o token
   /// de outro.
   final String? Function() _currentUser;
+
+  final void Function() _pause;
   final Clock _clock;
 
   Future<SyncRunResult>? _running;
@@ -109,17 +114,27 @@ class SyncEngine {
   }
 
   Future<SyncRunResult?> _fail(SyncQueueRow item, ApiException error) async {
-    if (error.isUnauthorized) {
-      await _handler.recordFailure(item, error, nextAttemptAt: _clock());
+    // Outra sessão entrou durante o envio: decidir agora usaria o token dela.
+    if (_currentUser() != item.userUuid) {
+      await _handler.postpone(item, error, nextAttemptAt: _clock());
       return const SyncRunResult();
     }
-    if (!error.isRetryable && error.kind != ApiErrorKind.cancelled) {
-      await _handler.recordFailure(item, error);
-      return null;
+    if (error.isRefusal) {
+      try {
+        await _handler.reject(item, error);
+        return null;
+      } on ApiException catch (cause) {
+        error = cause;
+      }
+    }
+    if (error.isUnauthorized) {
+      if (_currentUser() == item.userUuid) _pause();
+      await _handler.postpone(item, error, nextAttemptAt: _clock());
+      return const SyncRunResult();
     }
     final next = _clock().add(backoffFor(item.attempts + 1));
-    await _handler.recordFailure(item, error, nextAttemptAt: next);
-    if (error.isServerError) return null;
+    await _handler.postpone(item, error, nextAttemptAt: next);
+    if (error.isServerError || error.isRefusal) return null;
     final heads = _firstOfEachOrder(await _queue.forUser(item.userUuid));
     return SyncRunResult(
       nextAttemptAt: _earliest(heads, after: _clock()) ?? next,

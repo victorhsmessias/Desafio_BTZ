@@ -43,6 +43,20 @@ class OrderLineInput {
 class OrderInput {
   const OrderInput({required this.customer, required this.items, this.notes});
 
+  factory OrderInput.fromOrder(Order order) => OrderInput(
+    customer: order.customer,
+    notes: order.notes,
+    items: [
+      for (final item in order.items)
+        OrderLineInput(
+          productUuid: item.productUuid,
+          productName: item.productName,
+          quantity: item.quantity,
+          unitPriceCents: item.unitPriceCents,
+        ),
+    ],
+  );
+
   final OrderCustomer customer;
   final String? notes;
   final List<OrderLineInput> items;
