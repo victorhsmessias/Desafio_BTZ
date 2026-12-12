@@ -104,6 +104,8 @@ A v1 é o cache de consulta; a v2 adiciona a escrita offline. A migration `from1
 - Ordem preservada por pedido: a mudança de status vai depois da edição do mesmo pedido.
 - Um pedido em conflito trava só os próprios itens da fila.
 - Só processa itens do usuário logado.
+- A pausa pertence à sessão: depois de um 401, a fila só volta com novo login ou com o app reaberto. O E16 chega pelo login ou pelo catálogo (`/orders` usa só o token) e pausa do mesmo jeito.
+- O contador de pendências não inclui pedidos em conflito; a confirmação de sair conta os dois.
 
 | Resposta | Ação | Estado do pedido |
 | --- | --- | --- |
@@ -111,16 +113,25 @@ A v1 é o cache de consulta; a v2 adiciona a escrita offline. A migration `from1
 | 401 E29 (token) | Pausa a fila e encerra a sessão sem apagar dados; leva ao login | Pendente |
 | 401 E16 (API key) | Pausa a fila e mostra o aviso "chave da API inválida ou vencida" (configuração do `.env`) | Pendente |
 | 409 E35 | Baixa o pedido do servidor, guarda o snapshot | Conflito |
+| 409 sem diferença entre as versões | Adota a versão do servidor (resposta perdida seguida de reenvio); se ainda há mudança de status na fila, segue com ela na versão nova | Sincronizado |
 | 409 E34 | Igual, mas "manter a minha" vira "salvar como novo rascunho" | Conflito |
 | 404 E33 | Pedido excluído no servidor: descartar ou recriar | Conflito |
 | 404 E33 no `DELETE` | O pedido já não existe: conta como sucesso | Removido do aparelho |
 | 422 E12 | Mostra os erros por campo e abre a edição | Conflito |
-| 403 E36 | Descarta a ação e avisa | Estado do servidor |
+| 403 E36 na mudança de status ou exclusão | Descarta a ação e avisa | Estado do servidor |
+| 403 E36 na edição | Guarda o que foi digitado, com a opção de salvar como novo rascunho | Conflito |
 | 429, 5xx, timeout | Backoff exponencial (2 s, 4 s, 8 s… até 5 min) | Pendente |
+| Outra recusa ou resposta ilegível | Backoff com o motivo no detalhe; no `POST` a fila do pedido para, porque repetir poderia duplicá-lo | Pendente |
+
+O corpo do erro não traz o código, então E34 e E35 são distinguidos comparando o pedido do servidor com o local: se o status do servidor ainda permite a operação é E35, senão E34. Se o `GET` que busca essa versão falhar, o item fica em backoff (pendente); assim todo conflito exibido já tem o snapshot.
 
 **Resolução do conflito (R8):**
-1. **Manter a minha:** `GET /orders/{uuid}` para obter a `version` atual e reenviar a operação com os dados locais.
+1. **Manter a minha:** `GET /orders/{uuid}` para obter a `version` atual e reenviar a operação com os dados locais. Se a versão mudou desde o snapshot exibido, a tela é atualizada e pede nova escolha; sem rede, usa a `version` do snapshot. A fila do pedido é remontada a partir do estado local: `PUT` se o conteúdo difere, depois os `PATCH` de status que faltam.
 2. **Usar a do servidor:** sobrescrever pedido e itens locais com o snapshot e remover da fila os itens desse pedido.
+3. **Salvar como novo rascunho** (E34 e E33): cria outro pedido com cliente, itens e observação locais; o original fica com a versão do servidor, ou sai do aparelho se foi excluído lá.
+4. **Corrigir pedido** (E12): abre o formulário com o erro no campo ou no item. Um pedido nunca enviado pode ser descartado.
+
+Se o conflito surge com o formulário aberto, salvar grava o que foi digitado na versão do aparelho e abre a tela de conflito.
 
 ## 7. Decisões e trade-offs
 

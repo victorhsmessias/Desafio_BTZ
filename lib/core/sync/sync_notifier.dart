@@ -7,13 +7,17 @@ import '../../features/orders/data/order_sync_handler.dart';
 import '../utils/clock.dart';
 import 'connectivity.dart';
 import 'sync_engine.dart';
+import 'sync_pause.dart';
 import 'sync_queue_dao.dart';
 
 final syncEngineProvider = Provider<SyncEngine>(
   (ref) => SyncEngine(
     queue: ref.watch(syncQueueDaoProvider),
     handler: ref.watch(orderSyncHandlerProvider),
-    currentUser: () => ref.read(currentUserProvider)?.uuid,
+    currentUser: () => ref.read(syncPauseProvider)
+        ? null
+        : ref.read(currentUserProvider)?.uuid,
+    pause: () => ref.read(syncPauseProvider.notifier).pause(),
     clock: ref.watch(clockProvider),
   ),
 );
@@ -27,6 +31,9 @@ class SyncNotifier extends Notifier<bool> {
     ref.listen(currentUserProvider.select((u) => u?.uuid), (_, user) {
       _backoff?.cancel();
       if (user != null) request();
+    });
+    ref.listen(syncPauseProvider, (_, paused) {
+      paused ? _backoff?.cancel() : request();
     });
     ref.listen(onlineProvider, (_, online) {
       if (online) unawaited(syncNow());
@@ -44,7 +51,9 @@ class SyncNotifier extends Notifier<bool> {
   Future<void> syncNow() => _run(ignoreBackoff: true);
 
   Future<void> _run({required bool ignoreBackoff}) async {
-    if (!ref.read(onlineProvider) || ref.read(currentUserProvider) == null) {
+    if (!ref.read(onlineProvider) ||
+        ref.read(currentUserProvider) == null ||
+        ref.read(syncPauseProvider)) {
       return;
     }
     final engine = ref.read(syncEngineProvider);

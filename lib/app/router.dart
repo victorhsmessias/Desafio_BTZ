@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../features/auth/presentation/login_page.dart';
 import '../features/auth/presentation/session_notifier.dart';
+import '../features/orders/presentation/order_conflict_page.dart';
 import '../features/orders/presentation/order_detail_page.dart';
 import '../features/orders/presentation/order_form_page.dart';
 import '../features/orders/presentation/orders_page.dart';
@@ -16,12 +17,16 @@ abstract final class AppRoutes {
   static const orderDetail = '/pedidos/:localId';
   static const newOrder = '/pedidos/novo';
   static const editOrder = '/pedidos/:localId/editar';
+  static const orderConflict = '/pedidos/:localId/conflito';
 
   static String orderDetailPath(String localId) =>
       '/pedidos/${Uri.encodeComponent(localId)}';
 
   static String editOrderPath(String localId) =>
       '${orderDetailPath(localId)}/editar';
+
+  static String orderConflictPath(String localId) =>
+      '${orderDetailPath(localId)}/conflito';
 }
 
 List<RouteBase> orderRoutes() => [
@@ -42,6 +47,11 @@ List<RouteBase> orderRoutes() => [
     path: AppRoutes.editOrder,
     builder: (context, state) =>
         OrderFormPage(localId: state.pathParameters['localId']),
+  ),
+  GoRoute(
+    path: AppRoutes.orderConflict,
+    builder: (context, state) =>
+        OrderConflictPage(localId: state.pathParameters['localId']!),
   ),
 ];
 

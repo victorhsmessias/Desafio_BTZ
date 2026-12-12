@@ -13,17 +13,22 @@ class NoticeBanner extends StatelessWidget {
     required this.message,
     this.title,
     this.icon,
+    this.actionLabel,
+    this.onAction,
   });
 
   final NoticeType type;
   final String? title;
   final String message;
   final IconData? icon;
+  final String? actionLabel;
+  final VoidCallback? onAction;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final text = Theme.of(context).textTheme;
+    final isError = type == NoticeType.error;
     final (tone, defaultIcon) = switch (type) {
       NoticeType.info => (palette.noticeInfo, Icons.info_outline),
       NoticeType.warning => (
@@ -34,7 +39,7 @@ class NoticeBanner extends StatelessWidget {
     };
 
     return Semantics(
-      liveRegion: type == NoticeType.error,
+      liveRegion: isError,
       container: true,
       child: Container(
         width: double.infinity,
@@ -45,7 +50,9 @@ class NoticeBanner extends StatelessWidget {
           borderRadius: BorderRadius.circular(AppRadius.button),
         ),
         child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: actionLabel == null
+              ? CrossAxisAlignment.start
+              : CrossAxisAlignment.center,
           children: [
             Icon(icon ?? defaultIcon, color: tone.foreground, size: 22),
             const SizedBox(width: AppSpacing.md),
@@ -56,19 +63,28 @@ class NoticeBanner extends StatelessWidget {
                   if (title != null) ...[
                     Text(
                       title!,
-                      style: text.body.copyWith(fontWeight: FontWeight.w700),
+                      style: text.body.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: isError ? tone.foreground : null,
+                      ),
                     ),
                     const SizedBox(height: AppSpacing.xs / 2),
                   ],
                   Text(
                     message,
                     style: text.body.copyWith(
-                      color: title == null ? tone.foreground : null,
+                      color: title == null || isError ? tone.foreground : null,
                     ),
                   ),
                 ],
               ),
             ),
+            if (actionLabel != null)
+              TextButton(
+                style: TextButton.styleFrom(foregroundColor: tone.foreground),
+                onPressed: onAction,
+                child: Text(actionLabel!),
+              ),
           ],
         ),
       ),

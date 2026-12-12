@@ -75,6 +75,18 @@ void main() {
       );
     });
 
+    test('momento da versão: só a hora hoje, com o dia nos outros dias', () {
+      expect(Formatters.moment(DateTime(2026, 12, 11, 9, 5), now), '09:05');
+      expect(
+        Formatters.moment(DateTime(2026, 12, 10, 23, 59), now),
+        '10/12, 23:59',
+      );
+      expect(
+        Formatters.moment(DateTime(2025, 12, 11, 9, 5), now),
+        '11/12/2025',
+      );
+    });
+
     test('cabeçalho de dia', () {
       expect(Formatters.dayHeader(DateTime(2026, 12, 11, 1), now), 'Hoje');
       expect(Formatters.dayHeader(DateTime(2026, 12, 10, 23), now), 'Ontem');
