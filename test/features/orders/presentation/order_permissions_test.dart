@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pedidos_em_campo/core/sync/sync_status.dart';
 import 'package:pedidos_em_campo/features/auth/domain/auth_user.dart';
+import 'package:pedidos_em_campo/features/orders/domain/conflict_reason.dart';
 import 'package:pedidos_em_campo/features/orders/domain/order.dart';
 import 'package:pedidos_em_campo/features/orders/domain/order_status.dart';
 import 'package:pedidos_em_campo/features/orders/presentation/order_actions_notifier.dart';
@@ -115,6 +117,18 @@ void main() {
       expect(p.canSend, isFalse);
       expect(p.canDelete, isFalse);
       expect(p.hasActions, isTrue);
+    });
+
+    test('pedido em conflito não tem ações, nem para o admin', () {
+      for (final status in OrderStatus.values) {
+        for (final reason in ConflictReason.values) {
+          final order = _order(
+            owner: 'admin-1',
+            status: status,
+          ).copyWith(syncStatus: SyncStatus.conflict, conflictReason: reason);
+          expect(OrderPermissions.of(order, _admin).hasActions, isFalse);
+        }
+      }
     });
 
     test('admin com pedido faturado não tem ações', () {

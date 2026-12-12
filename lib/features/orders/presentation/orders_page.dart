@@ -17,6 +17,8 @@ import '../../../core/utils/formatters.dart';
 import '../../auth/domain/auth_user.dart';
 import '../../auth/presentation/api_key_problem_notifier.dart';
 import '../../auth/presentation/session_notifier.dart';
+import '../domain/order.dart';
+import 'order_conflict_notifier.dart';
 import 'orders_list_entries.dart';
 import 'orders_list_notifier.dart';
 import 'pending_count_provider.dart';
@@ -60,7 +62,8 @@ class _OrdersPageState extends ConsumerState<OrdersPage> {
   }
 
   Future<void> _logout() async {
-    final pending = ref.read(pendingCountProvider).value ?? 0;
+    final conflicts = ref.read(conflictIdsProvider).value?.length ?? 0;
+    final pending = (ref.read(pendingCountProvider).value ?? 0) + conflicts;
     if (pending > 0 && !await _confirmLogout(pending)) return;
     if (!mounted) return;
     setState(() => _leaving = true);
@@ -136,8 +139,11 @@ class _OrdersPageState extends ConsumerState<OrdersPage> {
       );
   }
 
-  void _openOrder(String localId) =>
-      context.push(AppRoutes.orderDetailPath(localId));
+  void _openOrder(Order order) => context.push(
+    order.hasConflict
+        ? AppRoutes.orderConflictPath(order.localId)
+        : AppRoutes.orderDetailPath(order.localId),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -146,6 +152,7 @@ class _OrdersPageState extends ConsumerState<OrdersPage> {
     final apiKeyProblem = ref.watch(apiKeyProblemProvider);
     final online = ref.watch(onlineProvider);
     final pending = ref.watch(pendingCountProvider).value ?? 0;
+    final conflicts = ref.watch(conflictIdsProvider).value ?? const <String>[];
 
     ref.listen(
       ordersListProvider.select(
@@ -209,7 +216,27 @@ class _OrdersPageState extends ConsumerState<OrdersPage> {
               child: NoticeBanner(
                 type: NoticeType.warning,
                 title: 'Chave da API inválida ou vencida',
-                message: apiKeyProblemHint,
+                message: 'O envio dos pedidos está pausado. $apiKeyProblemHint',
+              ),
+            ),
+          if (conflicts.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.screen,
+                AppSpacing.lg,
+                AppSpacing.screen,
+                0,
+              ),
+              child: NoticeBanner(
+                type: NoticeType.error,
+                icon: Icons.warning_amber_rounded,
+                title: conflicts.length == 1
+                    ? '1 pedido com conflito'
+                    : '${conflicts.length} pedidos com conflito',
+                message: 'Escolha qual versão manter para sincronizar',
+                actionLabel: 'Resolver',
+                onAction: () =>
+                    context.push(AppRoutes.orderConflictPath(conflicts.first)),
               ),
             ),
           Expanded(child: _body(state, user, online: online)),
@@ -311,7 +338,7 @@ class _OrdersPageState extends ConsumerState<OrdersPage> {
                     order: order,
                     now: now,
                     showSeller: user.isAdmin,
-                    onTap: () => _openOrder(order.localId),
+                    onTap: () => _openOrder(order),
                   ),
                 ),
               };

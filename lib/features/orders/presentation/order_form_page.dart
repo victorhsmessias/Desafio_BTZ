@@ -14,6 +14,7 @@ import '../../../core/utils/formatters.dart';
 import '../../catalog/presentation/product_unit_label.dart';
 import '../domain/order.dart';
 import '../domain/order_failures.dart';
+import 'order_detail_notifier.dart';
 import 'order_error_messages.dart';
 import 'order_form_notifier.dart';
 import 'order_form_state.dart';
@@ -94,6 +95,20 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage> {
           curve: Curves.easeOut,
         );
       }
+      return;
+    }
+    final saved = ref.read(orderDetailProvider(savedId)).value?.order;
+    if (saved != null && saved.hasConflict && !saved.isEditable) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Alterações salvas no aparelho. Resolva o conflito para enviar.',
+            ),
+          ),
+        );
+      context.pushReplacement(AppRoutes.orderConflictPath(savedId));
       return;
     }
     messenger
@@ -306,7 +321,9 @@ class _FormBody extends StatelessWidget {
         if (submitError != null) ...[
           NoticeBanner(
             type: NoticeType.error,
-            title: 'Não foi possível salvar',
+            title: submitError is OrderValidationException
+                ? 'O servidor recusou o pedido'
+                : 'Não foi possível salvar',
             message: orderErrorMessage(submitError),
           ),
           const SizedBox(height: AppSpacing.lg),

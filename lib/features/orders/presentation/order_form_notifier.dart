@@ -271,14 +271,15 @@ class OrderFormNotifier extends Notifier<OrderFormState> {
       var detail = await read();
       final needsItems =
           detail == null ||
-          (detail.order.status.isEditable && !detail.order.itemsLoaded);
+          (detail.order.isEditable && !detail.order.itemsLoaded);
       if (needsItems) {
         await orders.fetchDetail(ownerUuid: owner, localId: id);
         detail = await read();
       }
       if (detail == null) throw OrderNotFoundException(id);
       final order = detail.order;
-      if (!order.status.isEditable) {
+      if (!order.isEditable) {
+        if (order.hasConflict) throw OrderConflictException(id);
         if (ref.mounted) {
           state = state.copyWith(phase: OrderFormPhase.notEditable);
         }
@@ -288,6 +289,9 @@ class OrderFormNotifier extends Notifier<OrderFormState> {
         throw OrderNotEditableException(id, itemsMissing: true);
       }
 
+      final conflict = order.hasConflict
+          ? await orders.watchConflict(ownerUuid: owner, localId: id).first
+          : null;
       final products = await catalog.productsByUuid(
         order.items.map((i) => i.productUuid),
       );
@@ -299,25 +303,53 @@ class OrderFormNotifier extends Notifier<OrderFormState> {
       if (latest?.order.version != order.version) {
         return await _load(id);
       }
+      final lines = [
+        for (final item in order.items)
+          _lineFromItem(item, products[item.productUuid], catalogLoaded),
+      ];
       state = OrderFormState(
         localId: id,
         phase: OrderFormPhase.ready,
+        submitError: conflict?.validation,
+        serverErrors: conflict == null
+            ? const OrderFormErrors()
+            : _fromServer(conflict.validation, lines),
         baseVersion: order.version,
         customer: order.customer,
         customerLocation: customer == null
             ? null
             : customerLocationOf(customer),
         notes: order.notes ?? '',
-        lines: [
-          for (final item in order.items)
-            _lineFromItem(item, products[item.productUuid], catalogLoaded),
-        ],
+        lines: lines,
       );
+      if (conflict != null) unawaited(_recheckProducts());
     } catch (error) {
       if (!ref.mounted) return;
       state = state.copyWith(phase: OrderFormPhase.loadError, loadError: error);
     }
   }
+
+  Future<void> _recheckProducts() async {
+    await _refreshCatalog(force: true);
+    if (!ref.mounted) return;
+    final catalog = ref.read(catalogRepositoryProvider);
+    final products = await catalog.productsByUuid(
+      state.lines.map((l) => l.productUuid),
+    );
+    final catalogLoaded = await catalog.hasProducts();
+    if (!ref.mounted) return;
+    state = state.copyWith(
+      lines: [
+        for (final line in state.lines)
+          line.withAvailability(
+            _isUnavailable(products[line.productUuid], catalogLoaded),
+          ),
+      ],
+    );
+  }
+
+  static bool _isUnavailable(Product? product, bool catalogLoaded) =>
+      product == null ? catalogLoaded : !product.active;
 
   static OrderFormLine _lineFromItem(
     OrderItem item,
@@ -331,13 +363,14 @@ class OrderFormNotifier extends Notifier<OrderFormState> {
       unit: product?.unit,
       unitPriceCents: product?.priceCents ?? item.unitPriceCents,
       quantity: item.quantity,
-      unavailable: product == null ? catalogLoaded : !product.active,
+      unavailable: _isUnavailable(product, catalogLoaded),
     );
   }
 
-  Future<void> _refreshCatalog() async {
+  Future<void> _refreshCatalog({bool force = false}) async {
     try {
-      await ref.read(catalogRepositoryProvider).refreshIfStale();
+      final catalog = ref.read(catalogRepositoryProvider);
+      await (force ? catalog.refresh() : catalog.refreshIfStale());
     } catch (_) {
       // Sem rede: segue com o cache.
     }

@@ -79,6 +79,35 @@ class OrderDto {
     );
   }
 
+  Map<String, Object?> toJson() => {
+    'uuid': uuid,
+    'status': status.apiValue,
+    'customer': {
+      'uuid': customer.uuid,
+      'name': customer.name,
+      'document': customer.document,
+    },
+    if (seller case final seller?)
+      'seller': {'uuid': seller.uuid, 'name': seller.name},
+    'notes': notes,
+    'total': Money.toApi(totalCents),
+    'version': version,
+    'created_at': createdAt.toUtc().toIso8601String(),
+    'updated_at': updatedAt.toUtc().toIso8601String(),
+    if (items case final items?)
+      'items': [
+        for (final item in items)
+          {
+            'product_uuid': item.productUuid,
+            'product_name': item.productName,
+            'quantity': item.quantity,
+            'unit_price': Money.toApi(item.unitPriceCents),
+            'total': Money.toApi(item.totalCents),
+            'position': item.position,
+          },
+      ],
+  };
+
   static OrderItem _itemFromJson(Map<String, dynamic> json) => OrderItem(
     productUuid: json['product_uuid'] as String,
     productName: json['product_name'] as String,

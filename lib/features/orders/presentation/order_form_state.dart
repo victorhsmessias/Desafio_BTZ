@@ -50,6 +50,16 @@ class OrderFormLine {
     unavailable: unavailable,
   );
 
+  OrderFormLine withAvailability(bool unavailable) => OrderFormLine(
+    productUuid: productUuid,
+    name: name,
+    sku: sku,
+    unit: unit,
+    unitPriceCents: unitPriceCents,
+    quantity: quantity,
+    unavailable: unavailable,
+  );
+
   @override
   bool operator ==(Object other) =>
       other is OrderFormLine &&

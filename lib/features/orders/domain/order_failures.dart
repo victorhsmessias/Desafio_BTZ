@@ -25,6 +25,24 @@ class OrderSyncStoppedException implements Exception {
   String toString() => 'OrderSyncStoppedException($localId)';
 }
 
+class OrderConflictException implements Exception {
+  const OrderConflictException(this.localId);
+
+  final String localId;
+
+  @override
+  String toString() => 'OrderConflictException($localId)';
+}
+
+class OrderConflictChangedException implements Exception {
+  const OrderConflictChangedException(this.localId);
+
+  final String localId;
+
+  @override
+  String toString() => 'OrderConflictChangedException($localId)';
+}
+
 class OrderValidationException implements Exception {
   const OrderValidationException({
     this.message,
@@ -69,6 +87,9 @@ class OrderValidationException implements Exception {
   final List<String> notes;
   final Map<int, List<String>> items;
   final List<String> general;
+
+  bool get hasFieldErrors =>
+      customer.isNotEmpty || notes.isNotEmpty || items.isNotEmpty;
 
   @override
   String toString() => 'OrderValidationException($message)';

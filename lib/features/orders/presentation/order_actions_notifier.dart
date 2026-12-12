@@ -22,11 +22,14 @@ class OrderPermissions {
         user.isAdmin ||
         order.ownerUserUuid == user.uuid &&
             (seller == null || seller.uuid == user.uuid);
-    final draft = order.status == OrderStatus.draft;
+    final draft = order.status == OrderStatus.draft && !order.hasConflict;
     return OrderPermissions._(
       canEdit: draft && isOwner,
       canSend: draft && isOwner,
-      canInvoice: order.status == OrderStatus.sent && user.isAdmin,
+      canInvoice:
+          order.status == OrderStatus.sent &&
+          user.isAdmin &&
+          !order.hasConflict,
       canDelete: draft && isOwner,
     );
   }

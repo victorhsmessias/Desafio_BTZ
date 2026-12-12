@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart' show ButtonStyleButton;
@@ -7,13 +8,18 @@ import 'package:mocktail/mocktail.dart';
 import 'package:pedidos_em_campo/app/router.dart';
 import 'package:pedidos_em_campo/core/database/app_database.dart';
 import 'package:pedidos_em_campo/core/network/api_exception.dart';
+import 'package:pedidos_em_campo/core/sync/sync_pause.dart';
 import 'package:pedidos_em_campo/core/sync/sync_status.dart';
 import 'package:pedidos_em_campo/core/utils/formatters.dart';
 import 'package:pedidos_em_campo/features/auth/domain/auth_user.dart';
 import 'package:pedidos_em_campo/features/orders/data/models/order_dto.dart';
 import 'package:pedidos_em_campo/features/orders/domain/order_status.dart';
+import 'package:pedidos_em_campo/features/orders/presentation/order_conflict_page.dart';
+import 'package:pedidos_em_campo/features/orders/presentation/order_detail_page.dart';
 import 'package:pedidos_em_campo/features/orders/presentation/orders_page.dart';
+import 'package:pedidos_em_campo/features/orders/presentation/widgets/sync_badge.dart';
 
+import '../../../helpers/conflict_fixtures.dart';
 import '../../../helpers/fake_network.dart';
 import '../../../helpers/order_fixtures.dart';
 import '../../../helpers/orders_test_app.dart';
@@ -455,18 +461,18 @@ void main() {
     });
 
     testWidgets(
-      '409 ao enviar: o pedido segue pendente, com o motivo no detalhe',
+      '409 ao enviar: o pedido fica em conflito, com o motivo no detalhe e '
+      '"Resolver conflito" no lugar das ações',
       (tester) async {
         await seed(tester, itemsCached: true);
         when(() => api.get('srv-1')).thenAnswer((_) async => withItems());
         when(() => api.changeStatus('srv-1', OrderStatus.sent, version: 1))
-            .thenThrow(
-              const ApiException(
-                kind: ApiErrorKind.http,
-                statusCode: 409,
-                message: 'Versão desatualizada.',
-              ),
-            );
+            .thenAnswer((_) async {
+              when(() => api.get('srv-1')).thenAnswer(
+                (_) async => orderDto(1, version: 2, items: const [coffee]),
+              );
+              throw httpError(409, message: 'Versão desatualizada.');
+            });
 
         await pumpDetail(tester);
         await settle(tester);
@@ -476,17 +482,107 @@ void main() {
         await tester.tap(find.text('Enviar'));
         await settle(tester);
 
-        expect(find.text('Não foi possível sincronizar'), findsOneWidget);
+        expect(find.text('Conflito com o servidor'), findsOneWidget);
         expect(find.textContaining('Versão desatualizada.'), findsOneWidget);
-        expect(find.text('Pendente'), findsOneWidget);
+        expect(find.text('Conflito'), findsOneWidget);
+        expect(find.text('Pendente'), findsNothing);
+        expect(find.text('Salvo no aparelho'), findsNothing);
+        expect(button('Resolver conflito'), findsOneWidget);
 
         final row = await tester.runAsync(
           () => db.select(db.orders).getSingle(),
         );
-        expect(row!.syncStatus, SyncStatus.pending);
+        expect(row!.syncStatus, SyncStatus.conflict);
+        expect(row.conflictReason, 'stale');
         expect(row.version, 1);
+        expect(row.status, OrderStatus.sent);
       },
     );
+
+    for (final (reason, error, server) in [
+      ('stale', httpError(409), orderDto(1, version: 2, items: const [sugar])),
+      (
+        'status_blocked',
+        httpError(409),
+        orderDto(1, version: 2, status: OrderStatus.sent, items: const [sugar]),
+      ),
+      ('deleted', httpError(404), null),
+      ('invalid', httpError(422), orderDto(1, items: const [coffee])),
+    ]) {
+      testWidgets('em conflito ($reason): o badge e o botão levam à tela de '
+          'conflito e não há Editar, Enviar nem Excluir', (tester) async {
+        final localId = (await tester.runAsync(
+          () => seedConflict(
+            db,
+            base: orderDto(1, items: const [coffee]),
+            change: (r, id) => r.updateOrder(
+              ownerUuid: seller.uuid,
+              localId: id,
+              input: coffeeInput(2),
+            ),
+            error: error,
+            server: server,
+          ),
+        ))!;
+        await pumpDetail(tester, localId: localId);
+        await settle(tester);
+
+        final row = await tester.runAsync(
+          () => db.select(db.orders).getSingle(),
+        );
+        expect(row!.conflictReason, reason);
+        expect(find.text('Editar'), findsNothing);
+        expect(find.text('Enviar pedido'), findsNothing);
+        expect(find.byTooltip('Mais opções'), findsNothing);
+        expect(find.text('Total estimado'), findsOneWidget);
+
+        await tester.tap(find.byType(SyncBadge));
+        await settle(tester);
+        expect(find.byType(OrderConflictPage), findsOneWidget);
+
+        await tester.tap(find.byTooltip('Voltar'));
+        await settle(tester, frames: 20);
+        await tester.tap(find.text('Resolver conflito'));
+        await settle(tester);
+        expect(find.byType(OrderConflictPage), findsOneWidget);
+        verifyNever(() => api.get(any()));
+      });
+    }
+
+    testWidgets('sem conflito, o badge não é tocável', (tester) async {
+      await seed(tester, itemsCached: true);
+      when(() => api.get('srv-1')).thenAnswer((_) async => withItems());
+      await pumpDetail(tester);
+      await settle(tester);
+
+      expect(tester.widget<SyncBadge>(find.byType(SyncBadge)).onTap, isNull);
+      expect(find.text('Resolver conflito'), findsNothing);
+    });
+
+    testWidgets('com a fila pausada, o pedido pendente diz por que não '
+        'sobe', (tester) async {
+      await seed(tester, itemsCached: true);
+      when(() => api.get('srv-1')).thenAnswer((_) async => withItems());
+      await pumpDetail(tester);
+      await settle(tester);
+      ProviderScope.containerOf(tester.element(find.byType(OrderDetailPage)))
+          .read(syncPauseProvider.notifier)
+          .pause();
+
+      await tester.tap(find.text('Enviar pedido'));
+      await settle(tester);
+      await tester.tap(find.text('Enviar'));
+      await settle(tester);
+
+      expect(find.text('Pendente'), findsOneWidget);
+      expect(
+        find.text('O envio está pausado até a chave da API ser atualizada.'),
+        findsOneWidget,
+      );
+      verifyNever(
+        () => api.changeStatus(any(), any(), version: any(named: 'version')),
+      );
+    });
 
     testWidgets('admin fatura o pedido enviado: confirma, chama a API e mostra '
         '"Faturado"', (tester) async {

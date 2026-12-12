@@ -54,6 +54,31 @@ void main() {
     });
   }
 
+  testWidgets('badge tocável: responde ao toque e tem a área mínima', (
+    tester,
+  ) async {
+    var taps = 0;
+    await pump(
+      tester,
+      SyncBadge(status: SyncStatus.conflict, onTap: () => taps++),
+    );
+
+    await tester.tap(find.text('Conflito'));
+    expect(taps, 1);
+    expect(
+      tester.getSize(find.byType(SyncBadge)).height,
+      greaterThanOrEqualTo(44),
+    );
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('Sincronização: Conflito')),
+      isSemantics(
+        label: 'Sincronização: Conflito',
+        isButton: true,
+        hasTapAction: true,
+      ),
+    );
+  });
+
   testWidgets('botão de sincronizar: contador, 99+ e toque', (tester) async {
     var taps = 0;
     Future<void> button(int pending) => pump(

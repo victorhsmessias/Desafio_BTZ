@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
@@ -13,11 +14,13 @@ import 'package:pedidos_em_campo/features/orders/data/models/order_dto.dart';
 import 'package:pedidos_em_campo/features/orders/domain/order.dart';
 import 'package:pedidos_em_campo/features/orders/domain/order_input.dart';
 import 'package:pedidos_em_campo/features/orders/domain/order_status.dart';
+import 'package:pedidos_em_campo/features/orders/presentation/order_conflict_page.dart';
 import 'package:pedidos_em_campo/features/orders/presentation/order_detail_page.dart';
 import 'package:pedidos_em_campo/features/orders/presentation/widgets/orders_header.dart';
 import 'package:pedidos_em_campo/features/orders/presentation/widgets/orders_skeleton.dart';
 import 'package:pedidos_em_campo/features/orders/presentation/widgets/sync_button.dart';
 
+import '../../../helpers/conflict_fixtures.dart';
 import '../../../helpers/fake_network.dart';
 import '../../../helpers/order_fixtures.dart';
 import '../../../helpers/orders_test_app.dart';
@@ -623,6 +626,164 @@ void main() {
       await tester.tap(find.text('Cancelar'));
       await settle(tester);
       expect(find.text('Meus pedidos'), findsOneWidget);
+    });
+  });
+
+  group('conflitos', () {
+    Future<List<String>> seedConflicts(WidgetTester tester, int count) async {
+      final ids = <String>[];
+      await tester.runAsync(() async {
+        for (var n = 1; n <= count; n++) {
+          ids.add(
+            await seedConflict(
+              db,
+              base: orderDto(n, items: const [coffee]),
+              change: (r, id) => r.updateOrder(
+                ownerUuid: seller.uuid,
+                localId: id,
+                input: coffeeInput(2),
+              ),
+              error: httpError(409),
+              server: orderDto(n, version: 2, items: const [sugar]),
+            ),
+          );
+        }
+      });
+      return ids;
+    }
+
+    Future<GoRouter> open(WidgetTester tester) async {
+      final router = await pumpOrdersApp(
+        tester,
+        db: db,
+        ordersApi: api,
+        catalogApi: catalog,
+        now: now,
+      );
+      await settle(tester);
+      return router;
+    }
+
+    testWidgets('o card em conflito abre a tela de conflito; o sincronizado, o '
+        'detalhe', (tester) async {
+      final ids = await seedConflicts(tester, 1);
+      final synced = orderDto(5, customerName: 'Padaria Central');
+      answerPage(1, () => pageOf([orderDto(1, version: 2), synced]));
+      when(() => api.get('srv-5')).thenAnswer((_) async => synced);
+      final router = await open(tester);
+      expect(find.text('Conflito'), findsOneWidget);
+
+      await tester.tap(find.text('Cliente 1 Ltda'));
+      await settle(tester);
+      expect(router.state.uri.path, '/pedidos/${ids.single}/conflito');
+      expect(find.byType(OrderConflictPage), findsOneWidget);
+
+      router.pop();
+      await settle(tester, frames: 20);
+      await tester.tap(find.text('Padaria Central'));
+      await settle(tester);
+      expect(find.byType(OrderDetailPage), findsOneWidget);
+    });
+
+    testWidgets('o banner conta os conflitos, "Resolver" abre o mais recente e '
+        'ele some quando não há mais nenhum', (tester) async {
+      final ids = await seedConflicts(tester, 2);
+      answerPage(
+        1,
+        () => pageOf([orderDto(1, version: 2), orderDto(2, version: 2)]),
+      );
+      final router = await open(tester);
+      expect(find.text('2 pedidos com conflito'), findsOneWidget);
+
+      await tester.tap(find.text('Resolver'));
+      await settle(tester);
+      expect(router.state.uri.path, '/pedidos/${ids.first}/conflito');
+      await tester.tap(find.text('Usar a do servidor'));
+      await settle(tester, frames: 20);
+      expect(find.text('1 pedido com conflito'), findsOneWidget);
+
+      await tester.tap(find.text('Resolver'));
+      await settle(tester);
+      expect(router.state.uri.path, '/pedidos/${ids.last}/conflito');
+      await tester.tap(find.text('Usar a do servidor'));
+      await settle(tester);
+      expect(find.textContaining('com conflito'), findsNothing);
+      expect(find.text('Resolver'), findsNothing);
+      expect(find.text('Conflito'), findsNothing);
+    });
+
+    testWidgets('sem conflitos não há banner', (tester) async {
+      await seedPending(tester, 1);
+      answerPage(1, () => pageOf(const []));
+      when(() => api.create(any())).thenThrow(httpError(503));
+      await open(tester);
+
+      expect(find.text('Pendente'), findsOneWidget);
+      expect(find.text('Resolver'), findsNothing);
+    });
+
+    testWidgets('o contador só mostra as pendências, e sair conta pendências e '
+        'conflitos', (tester) async {
+      await seedConflicts(tester, 1);
+      await seedPending(tester, 2);
+      answerPage(1, () => throw _networkError);
+      await pumpPage(tester, network: FakeNetwork(up: false));
+      await settle(tester);
+
+      expect(
+        find.descendant(of: find.byType(SyncButton), matching: find.text('2')),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('2 alterações serão enviadas', findRichText: true),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byTooltip('Conta de Bia Vendedora'));
+      await settle(tester);
+      await tester.tap(find.text('Sair'));
+      await settle(tester);
+      expect(
+        find.textContaining('3 pedidos ainda não foram enviados'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('só com conflito, sair também pede confirmação', (
+      tester,
+    ) async {
+      await seedConflicts(tester, 1);
+      answerPage(1, () => pageOf([orderDto(1, version: 2)]));
+      await open(tester);
+
+      await tester.tap(find.byTooltip('Conta de Bia Vendedora'));
+      await settle(tester);
+      await tester.tap(find.text('Sair'));
+      await settle(tester);
+
+      expect(
+        find.textContaining('1 pedido ainda não foi enviado'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('puxar para atualizar não reenvia nem apaga o pedido em '
+        'conflito', (tester) async {
+      await seedConflicts(tester, 1);
+      answerPage(1, () => pageOf([orderDto(1, version: 2)]));
+      await open(tester);
+
+      await tester.fling(
+        find.text('Cliente 1 Ltda'),
+        const Offset(0, 400),
+        1000,
+      );
+      await settle(tester, frames: 40);
+
+      expect(find.text('Conflito'), findsOneWidget);
+      verifyNever(
+        () => api.update(any(), any(), version: any(named: 'version')),
+      );
     });
   });
 

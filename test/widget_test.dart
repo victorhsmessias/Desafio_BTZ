@@ -14,6 +14,7 @@ import 'package:pedidos_em_campo/core/network/api_exception.dart';
 import 'package:pedidos_em_campo/core/network/auth_events.dart';
 import 'package:pedidos_em_campo/core/storage/secure_storage.dart';
 import 'package:pedidos_em_campo/core/sync/connectivity.dart';
+import 'package:pedidos_em_campo/core/sync/sync_status.dart';
 import 'package:pedidos_em_campo/core/utils/clock.dart';
 import 'package:pedidos_em_campo/features/auth/data/auth_api.dart';
 import 'package:pedidos_em_campo/features/auth/domain/auth_user.dart';
@@ -27,6 +28,7 @@ import 'package:pedidos_em_campo/features/orders/domain/order.dart';
 import 'package:pedidos_em_campo/features/orders/domain/order_input.dart';
 import 'package:pedidos_em_campo/features/orders/domain/order_status.dart';
 
+import 'helpers/conflict_fixtures.dart';
 import 'helpers/fake_network.dart';
 import 'helpers/in_memory_store.dart';
 import 'helpers/order_fixtures.dart';
@@ -292,6 +294,117 @@ void main() {
     expect(queue, hasLength(1));
   });
 
+  testWidgets('401 no envio → login com o aviso → entrar de novo retoma a '
+      'fila sozinho', (tester) async {
+    saveSession();
+    final container = await pumpApp(tester);
+    when(() => ordersApi.create(any())).thenAnswer((_) async {
+      container.read(authEventsProvider).emit(AuthFailure.sessionExpired);
+      throw httpError(401);
+    });
+    final repository = container.read(ordersRepositoryProvider);
+    final first = await repository.createOrder(
+      ownerUuid: 'u-1',
+      input: coffeeInput(1),
+    );
+    await repository.createOrder(ownerUuid: 'u-1', input: coffeeInput(2));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Sessão expirada'), findsOneWidget);
+    verify(() => ordersApi.create(any())).called(1);
+
+    final uploaded = <OrderDto>[];
+    when(() => ordersApi.create(any())).thenAnswer((_) async {
+      uploaded.add(orderDto(uploaded.length + 1));
+      return uploaded.last;
+    });
+    when(
+      () => ordersApi.list(
+        page: any(named: 'page'),
+        perPage: any(named: 'perPage'),
+        status: any(named: 'status'),
+      ),
+    ).thenAnswer((_) async => pageOf(uploaded));
+    when(() => api.login(email: 'bia@teste.com', password: 'senha123'))
+        .thenAnswer(
+          (_) async => LoginResponse(
+            accessToken: 'tok-2',
+            expiresAt: now.add(const Duration(hours: 6)),
+            user: const AuthUser(
+              uuid: 'u-1',
+              name: 'Bia Vendedora',
+              email: 'bia@teste.com',
+              role: UserRole.seller,
+            ),
+          ),
+        );
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), 'bia@teste.com');
+    await tester.enterText(fields.at(1), 'senha123');
+    await tester.drag(find.byType(ListView), const Offset(0, -600));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Entrar'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Meus pedidos'), findsOneWidget);
+    verify(() => ordersApi.create(coffeeInput(1))).called(1);
+    verify(() => ordersApi.create(coffeeInput(2))).called(1);
+    final (orders, queue) = (await tester.runAsync(
+      () async => (
+        await db.select(db.orders).get(),
+        await db.select(db.syncQueue).get(),
+      ),
+    ))!;
+    expect(orders.map((o) => o.localId), contains(first));
+    expect(orders.map((o) => o.syncStatus), [
+      SyncStatus.synced,
+      SyncStatus.synced,
+    ]);
+    expect(queue, isEmpty);
+  });
+
+  testWidgets('403 no envio: avisa por snackbar e o pedido volta ao estado do '
+      'servidor', (tester) async {
+    saveSession();
+    final draft = orderDto(1, items: const [coffee]);
+    when(
+      () => ordersApi.list(
+        page: any(named: 'page'),
+        perPage: any(named: 'perPage'),
+        status: any(named: 'status'),
+      ),
+    ).thenAnswer((_) async => pageOf([draft]));
+    when(() => ordersApi.get('srv-1')).thenAnswer((_) async => draft);
+    when(() => ordersApi.changeStatus('srv-1', OrderStatus.sent, version: 1))
+        .thenThrow(httpError(403, message: 'Você não pode enviar.'));
+    final container = await pumpApp(tester);
+    final row = await tester.runAsync(() => db.select(db.orders).getSingle());
+
+    await container
+        .read(ordersRepositoryProvider)
+        .changeStatus(
+          ownerUuid: 'u-1',
+          localId: row!.localId,
+          target: OrderStatus.sent,
+        );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(
+      find.descendant(
+        of: find.byType(SnackBar),
+        matching: find.text(
+          'Você não pode enviar.\nO pedido de Cliente 1 Ltda voltou ao estado '
+          'do servidor.',
+        ),
+      ),
+      findsOneWidget,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Sincronizado'), findsOneWidget);
+    expect(await tester.runAsync(() => db.select(db.syncQueue).get()), isEmpty);
+  });
+
   testWidgets('401 E16 mostra o aviso de chave na home', (tester) async {
     saveSession();
     final container = await pumpApp(tester);
@@ -300,5 +413,15 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Chave da API inválida ou vencida'), findsOneWidget);
+    expect(
+      find.textContaining('O envio dos pedidos está pausado.'),
+      findsOneWidget,
+    );
+    await container
+        .read(ordersRepositoryProvider)
+        .createOrder(ownerUuid: 'u-1', input: coffeeInput(1));
+    await tester.pumpAndSettle();
+    expect(find.text('Pendente'), findsOneWidget);
+    verifyNever(() => ordersApi.create(any()));
   });
 }

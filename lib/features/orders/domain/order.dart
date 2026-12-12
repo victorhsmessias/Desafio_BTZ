@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' show immutable, listEquals;
 
 import '../../../core/sync/sync_status.dart';
+import 'conflict_reason.dart';
 import 'order_item.dart';
 import 'order_status.dart';
 
@@ -55,6 +56,7 @@ class Order {
     this.itemsLoaded = false,
     this.items = const [],
     this.syncStatus = SyncStatus.synced,
+    this.conflictReason,
     this.lastError,
   });
 
@@ -77,11 +79,20 @@ class Order {
   final bool itemsLoaded;
   final List<OrderItem> items;
   final SyncStatus syncStatus;
+  final ConflictReason? conflictReason;
   final String? lastError;
 
   bool get existsOnServer => serverUuid != null;
 
   bool get isPending => syncStatus == SyncStatus.pending;
+
+  bool get hasConflict => syncStatus == SyncStatus.conflict;
+
+  /// Recusado na validação, o pedido volta a ser editável mesmo já marcado como
+  /// enviado no aparelho: no servidor ele ainda é rascunho.
+  bool get isEditable => hasConflict
+      ? conflictReason == ConflictReason.invalid
+      : status.isEditable;
 
   Order copyWith({
     String? localId,
@@ -98,6 +109,7 @@ class Order {
     bool? itemsLoaded,
     List<OrderItem>? items,
     SyncStatus? syncStatus,
+    Object? conflictReason = _unset,
     Object? lastError = _unset,
   }) {
     return Order(
@@ -117,6 +129,9 @@ class Order {
       itemsLoaded: itemsLoaded ?? this.itemsLoaded,
       items: items ?? this.items,
       syncStatus: syncStatus ?? this.syncStatus,
+      conflictReason: identical(conflictReason, _unset)
+          ? this.conflictReason
+          : conflictReason as ConflictReason?,
       lastError: identical(lastError, _unset)
           ? this.lastError
           : lastError as String?,
@@ -139,6 +154,7 @@ class Order {
       other.updatedAt == updatedAt &&
       other.itemsLoaded == itemsLoaded &&
       other.syncStatus == syncStatus &&
+      other.conflictReason == conflictReason &&
       other.lastError == lastError &&
       listEquals(other.items, items);
 
@@ -157,6 +173,7 @@ class Order {
     updatedAt,
     itemsLoaded,
     syncStatus,
+    conflictReason,
     lastError,
     Object.hashAll(items),
   );
