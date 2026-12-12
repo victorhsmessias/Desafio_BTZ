@@ -17,6 +17,13 @@ enum OrderStatus {
   /// Só rascunho pode ser editado ou excluído.
   bool get isEditable => this == OrderStatus.draft;
 
+  /// Status de onde se chega a este (`sent ← draft`, `invoiced ← sent`).
+  OrderStatus? get previous => switch (this) {
+    OrderStatus.draft => null,
+    OrderStatus.sent => OrderStatus.draft,
+    OrderStatus.invoiced => OrderStatus.sent,
+  };
+
   static OrderStatus fromApi(String value) => OrderStatus.values.firstWhere(
     (s) => s.name == value,
     orElse: () => throw FormatException('Status de pedido desconhecido', value),

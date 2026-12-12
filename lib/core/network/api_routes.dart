@@ -22,6 +22,9 @@ abstract final class ApiRoutes {
   /// `/orders/{uuid}`.
   static String order(String uuid) => '$orders/${Uri.encodeComponent(uuid)}';
 
+  /// `/orders/{uuid}/status`.
+  static String orderStatus(String uuid) => '${order(uuid)}/status';
+
   /// Modo de autenticação da rota [path] (relativo à `baseUrl`).
   ///
   /// Exceções do contrato que o app não chama (só o seed, com Dio próprio):
