@@ -4,8 +4,6 @@ import 'package:pedidos_em_campo/features/orders/domain/order.dart';
 import 'package:pedidos_em_campo/features/orders/domain/order_item.dart';
 import 'package:pedidos_em_campo/features/orders/domain/order_status.dart';
 
-/// Horário base dos pedidos de teste: o pedido `n` foi criado `n` minutos
-/// antes (números maiores são mais antigos, como na ordem da API).
 final fixtureBase = DateTime.utc(2026, 12, 11, 15);
 
 OrderDto orderDto(
@@ -37,7 +35,6 @@ OrderDto orderDto(
   );
 }
 
-/// Pedidos `from..to` (inclusive), do mais novo para o mais antigo.
 List<OrderDto> orderDtos(int from, int to) => [
   for (var n = from; n <= to; n++) orderDto(n),
 ];
@@ -76,7 +73,6 @@ const sugar = OrderItem(
   position: 2,
 );
 
-/// Gera ids `local-1`, `local-2`... (substitui o uuid v4 nos testes).
 String Function() sequentialIds() {
   var next = 0;
   return () => 'local-${++next}';

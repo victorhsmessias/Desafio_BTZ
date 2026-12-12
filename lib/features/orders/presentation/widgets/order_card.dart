@@ -6,10 +6,8 @@ import '../../../../app/theme/app_typography.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../domain/order.dart';
 import 'status_chip.dart';
+import 'sync_badge.dart';
 
-/// Card do pedido na lista: cliente, total, CNPJ, tempo e status.
-///
-/// Com [showSeller] (admin), mostra também o vendedor dono do pedido.
 class OrderCard extends StatelessWidget {
   const OrderCard({
     super.key,
@@ -84,7 +82,14 @@ class OrderCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: AppSpacing.md),
-              StatusChip(status: order.status),
+              Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.xs,
+                children: [
+                  StatusChip(status: order.status),
+                  SyncBadge(status: order.syncStatus),
+                ],
+              ),
             ],
           ),
         ),

@@ -63,8 +63,11 @@ void main() {
 
       expect(local.serverUuid, isNull);
       expect(local.version, isNull);
-      expect(local.isSynced, isFalse);
-      expect(local.copyWith(serverUuid: 'srv-1', version: 1).isSynced, isTrue);
+      expect(local.existsOnServer, isFalse);
+      expect(
+        local.copyWith(serverUuid: 'srv-1', version: 1).existsOnServer,
+        isTrue,
+      );
     });
 
     test(
@@ -151,8 +154,7 @@ void main() {
       expect(cleared.version, isNull);
       expect(cleared.notes, isNull);
       expect(cleared.seller, isNull);
-      expect(cleared.isSynced, isFalse);
-      // Omitidos continuam como estavam.
+      expect(cleared.existsOnServer, isFalse);
       expect(
         synced.copyWith(status: OrderStatus.sent).notes,
         'Entregar pela manhã',

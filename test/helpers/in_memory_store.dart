@@ -1,6 +1,5 @@
 import 'package:pedidos_em_campo/core/storage/secure_storage.dart';
 
-/// [KeyValueStore] em memória para os testes (sem plugin nativo).
 class InMemoryStore implements KeyValueStore {
   InMemoryStore([Map<String, String>? initial]) : values = {...?initial};
 

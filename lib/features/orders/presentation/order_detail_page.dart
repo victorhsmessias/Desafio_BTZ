@@ -9,6 +9,7 @@ import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_typography.dart';
 import '../../../app/widgets/minute_ticker.dart';
 import '../../../app/widgets/notice_banner.dart';
+import '../../../core/sync/connectivity.dart';
 import '../../../core/utils/formatters.dart';
 import '../../auth/presentation/session_notifier.dart';
 import '../domain/order.dart';
@@ -18,12 +19,12 @@ import '../domain/order_item.dart';
 import 'order_actions_notifier.dart';
 import 'order_detail_notifier.dart';
 import 'order_error_messages.dart';
+import 'saved_snack_bar.dart';
 import 'widgets/list_state_view.dart';
 import 'widgets/orders_skeleton.dart';
 import 'widgets/status_chip.dart';
+import 'widgets/sync_badge.dart';
 
-/// Detalhe do pedido, lido do SQLite. Ao abrir, baixa o pedido com os itens
-/// para o banco; depois disso ele abre offline.
 class OrderDetailPage extends ConsumerWidget {
   const OrderDetailPage({super.key, required this.localId});
 
@@ -35,9 +36,8 @@ class OrderDetailPage extends ConsumerWidget {
     final fetch = ref.watch(orderDetailFetchProvider(localId));
     final actions = ref.watch(orderActionsProvider(localId));
     final user = ref.watch(currentUserProvider);
+    final online = ref.watch(onlineProvider);
 
-    // Falha de enviar, faturar ou excluir: o repositório já gravou o estado
-    // atual do servidor no banco (409/403); aqui só avisa.
     ref.listen(orderActionsProvider(localId), (previous, next) {
       if (!next.hasError || next.isLoading) return;
       ScaffoldMessenger.of(context)
@@ -45,7 +45,6 @@ class OrderDetailPage extends ConsumerWidget {
         ..showSnackBar(SnackBar(content: Text(orderErrorMessage(next.error!))));
     });
 
-    // Com os itens em cache, a falha da rede não impede a tela: só avisa.
     ref.listen(detailRefreshFailedProvider(localId), (previous, next) {
       if (!next || previous == true) return;
       ScaffoldMessenger.of(context)
@@ -101,6 +100,7 @@ class OrderDetailPage extends ConsumerWidget {
         AsyncValue(value: final OrderDetail value) => _DetailBody(
           detail: value,
           fetch: fetch,
+          online: online,
           onRetry: ref.read(orderDetailFetchProvider(localId).notifier).retry,
         ),
         AsyncValue(hasError: true) => _CenteredState(
@@ -115,10 +115,7 @@ class OrderDetailPage extends ConsumerWidget {
           ),
         ),
         AsyncValue(isLoading: true) => const _LoadingBody(),
-        // Acabou de excluir: a tela está saindo.
         _ when actions.value == OrderAction.delete => const _LoadingBody(),
-        // Não está no aparelho: espera a busca; se ela também não achar,
-        // o pedido foi excluído.
         _ when fetch.isLoading => const _LoadingBody(),
         _ => _CenteredState(
           icon: Icons.search_off_rounded,
@@ -163,7 +160,14 @@ class OrderDetailPage extends ConsumerWidget {
     if (!confirmed || !context.mounted) return;
     final messenger = ScaffoldMessenger.of(context);
     final ok = await ref.read(orderActionsProvider(localId).notifier).send();
-    if (ok) _notify(messenger, 'Pedido enviado.');
+    if (!ok || !context.mounted) return;
+    _notify(
+      context,
+      ref,
+      messenger,
+      'Pedido enviado.',
+      'Envio salvo no aparelho. O pedido sobe quando houver internet.',
+    );
   }
 
   Future<void> _invoice(BuildContext context, WidgetRef ref) async {
@@ -176,7 +180,14 @@ class OrderDetailPage extends ConsumerWidget {
     if (!confirmed || !context.mounted) return;
     final messenger = ScaffoldMessenger.of(context);
     final ok = await ref.read(orderActionsProvider(localId).notifier).invoice();
-    if (ok) _notify(messenger, 'Pedido faturado.');
+    if (!ok || !context.mounted) return;
+    _notify(
+      context,
+      ref,
+      messenger,
+      'Pedido faturado.',
+      'Faturamento salvo no aparelho. Será enviado quando houver internet.',
+    );
   }
 
   Future<void> _delete(BuildContext context, WidgetRef ref) async {
@@ -191,14 +202,34 @@ class OrderDetailPage extends ConsumerWidget {
     final messenger = ScaffoldMessenger.of(context);
     final ok = await ref.read(orderActionsProvider(localId).notifier).delete();
     if (!ok || !context.mounted) return;
-    _notify(messenger, 'Pedido excluído.');
+    _notify(
+      context,
+      ref,
+      messenger,
+      'Pedido excluído.',
+      'Pedido excluído no aparelho. O servidor será avisado quando houver '
+          'internet.',
+    );
     context.canPop() ? context.pop() : context.go(AppRoutes.home);
   }
 
-  static void _notify(ScaffoldMessengerState messenger, String message) {
+  static void _notify(
+    BuildContext context,
+    WidgetRef ref,
+    ScaffoldMessengerState messenger,
+    String onlineMessage,
+    String offlineMessage,
+  ) {
     messenger
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+      ..showSnackBar(
+        savedSnackBar(
+          context,
+          online: ref.read(onlineProvider),
+          onlineMessage: onlineMessage,
+          offlineMessage: offlineMessage,
+        ),
+      );
   }
 
   static Future<bool> _confirm(
@@ -272,11 +303,13 @@ class _DetailBody extends StatelessWidget {
   const _DetailBody({
     required this.detail,
     required this.fetch,
+    required this.online,
     required this.onRetry,
   });
 
   final OrderDetail detail;
   final AsyncValue<void> fetch;
+  final bool online;
   final VoidCallback onRetry;
 
   @override
@@ -288,6 +321,10 @@ class _DetailBody extends StatelessWidget {
       children: [
         _CustomerCard(detail: detail),
         const SizedBox(height: AppSpacing.md),
+        if (order.isPending) ...[
+          _PendingNotice(error: order.lastError, online: online),
+          const SizedBox(height: AppSpacing.md),
+        ],
         if (order.itemsLoaded)
           _ItemsCard(items: order.items, skuByProduct: detail.skuByProduct)
         else if (fetch.isLoading)
@@ -299,6 +336,33 @@ class _DetailBody extends StatelessWidget {
           _NotesCard(notes: notes),
         ],
       ],
+    );
+  }
+}
+
+class _PendingNotice extends StatelessWidget {
+  const _PendingNotice({required this.error, required this.online});
+
+  final String? error;
+  final bool online;
+
+  @override
+  Widget build(BuildContext context) {
+    final error = this.error;
+    if (error != null) {
+      return NoticeBanner(
+        type: NoticeType.error,
+        title: 'Não foi possível sincronizar',
+        message: '$error\nA sua versão continua salva no aparelho.',
+      );
+    }
+    return NoticeBanner(
+      type: NoticeType.warning,
+      icon: Icons.cloud_upload_outlined,
+      title: 'Salvo no aparelho',
+      message: online
+          ? 'Será enviado em instantes.'
+          : 'Será enviado quando a internet voltar.',
     );
   }
 }
@@ -356,7 +420,14 @@ class _CustomerCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: AppSpacing.md),
-            StatusChip(status: order.status),
+            Wrap(
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.xs,
+              children: [
+                StatusChip(status: order.status),
+                SyncBadge(status: order.syncStatus),
+              ],
+            ),
           ],
         ),
       ),
@@ -559,7 +630,6 @@ class _NotesCard extends StatelessWidget {
   }
 }
 
-/// Rodapé fixo: total e as ações que o usuário pode fazer no pedido.
 class _ActionBar extends StatelessWidget {
   const _ActionBar({
     required this.order,
@@ -617,9 +687,21 @@ class _ActionBar extends StatelessWidget {
               Row(
                 children: [
                   Expanded(
-                    child: Text(
-                      'Total',
-                      style: text.body.copyWith(color: palette.textSecondary),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          order.isPending ? 'Total estimado' : 'Total',
+                          style: text.body.copyWith(
+                            color: palette.textSecondary,
+                          ),
+                        ),
+                        if (order.isPending)
+                          Text(
+                            'Confirmado ao sincronizar',
+                            style: text.caption,
+                          ),
+                      ],
                     ),
                   ),
                   Text(Formatters.cents(order.totalCents), style: text.value),
@@ -633,8 +715,6 @@ class _ActionBar extends StatelessWidget {
                       Expanded(
                         flex: 2,
                         child: OutlinedButton.icon(
-                          // Sem os itens no aparelho não dá para montar o
-                          // formulário (eles chegam pela busca do detalhe).
                           onPressed: busy || !order.itemsLoaded ? null : onEdit,
                           icon: const Icon(Icons.edit_outlined),
                           label: const Text('Editar'),
@@ -646,7 +726,9 @@ class _ActionBar extends StatelessWidget {
                       Expanded(
                         flex: 3,
                         child: FilledButton.icon(
-                          onPressed: busy ? null : onSend,
+                          onPressed: busy || order.lastError != null
+                              ? null
+                              : onSend,
                           icon: progressOr(Icons.send_outlined),
                           label: const Text('Enviar pedido'),
                         ),

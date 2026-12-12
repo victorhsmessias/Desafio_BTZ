@@ -4,9 +4,6 @@ import '../../../../app/theme/app_palette.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
 
-/// Rodapé do scroll infinito: carregando a próxima página, o erro dela com
-/// "Tentar de novo", ou (com busca ativa) o botão para buscar em mais
-/// pedidos.
 class LoadMoreFooter extends StatelessWidget {
   const LoadMoreFooter.loading({super.key})
     : failedPage = null,

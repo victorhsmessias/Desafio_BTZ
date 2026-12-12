@@ -10,13 +10,9 @@ import '../domain/product.dart';
 import 'models/customer_dto.dart';
 import 'models/product_dto.dart';
 
-/// Catálogo do candidato (`/candidate/*`, só `X-Api-Key`).
-///
-/// Erros saem sempre como `ApiException`.
 class CatalogApi {
   CatalogApi(this._dio);
 
-  /// Máximo aceito pela API: menos idas à rede ao baixar o catálogo todo.
   static const perPage = 100;
 
   final Dio _dio;

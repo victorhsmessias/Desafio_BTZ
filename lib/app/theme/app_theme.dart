@@ -5,7 +5,6 @@ import 'app_palette.dart';
 import 'app_spacing.dart';
 import 'app_typography.dart';
 
-/// Temas Material 3 com os tokens do design system.
 abstract final class AppTheme {
   static ThemeData light() => _build(
     scheme: const ColorScheme(

@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../app/theme/app_palette.dart';
 import '../../../../app/theme/app_spacing.dart';
 
-/// Skeleton da primeira carga da lista (antes de existir cache).
 class OrdersSkeleton extends StatelessWidget {
   const OrdersSkeleton({super.key, this.count = 6});
 
@@ -71,7 +70,6 @@ class _SkeletonCard extends StatelessWidget {
   }
 }
 
-/// Barra cinza arredondada usada nos skeletons.
 class SkeletonBar extends StatelessWidget {
   const SkeletonBar({super.key, required this.width, required this.height});
 

@@ -7,7 +7,6 @@ import 'package:pedidos_em_campo/core/network/api_exception.dart';
 import 'package:pedidos_em_campo/features/auth/data/auth_api.dart';
 import 'package:pedidos_em_campo/features/auth/domain/auth_user.dart';
 
-/// Adapter sem rede: grava as requisições e devolve [body] com [status].
 class _Adapter implements HttpClientAdapter {
   _Adapter({this.status = 200, this.body, this.throwConnectionError = false});
 

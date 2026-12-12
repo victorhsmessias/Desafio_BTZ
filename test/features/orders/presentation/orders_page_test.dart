@@ -4,19 +4,24 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:pedidos_em_campo/app/widgets/offline_bar.dart';
 import 'package:pedidos_em_campo/core/database/app_database.dart';
 import 'package:pedidos_em_campo/core/network/api_envelope.dart';
 import 'package:pedidos_em_campo/core/network/api_exception.dart';
 import 'package:pedidos_em_campo/core/utils/formatters.dart';
 import 'package:pedidos_em_campo/features/orders/data/models/order_dto.dart';
-import 'package:pedidos_em_campo/features/orders/data/orders_repository.dart';
+import 'package:pedidos_em_campo/features/orders/domain/order.dart';
+import 'package:pedidos_em_campo/features/orders/domain/order_input.dart';
 import 'package:pedidos_em_campo/features/orders/domain/order_status.dart';
 import 'package:pedidos_em_campo/features/orders/presentation/order_detail_page.dart';
 import 'package:pedidos_em_campo/features/orders/presentation/widgets/orders_header.dart';
 import 'package:pedidos_em_campo/features/orders/presentation/widgets/orders_skeleton.dart';
+import 'package:pedidos_em_campo/features/orders/presentation/widgets/sync_button.dart';
 
+import '../../../helpers/fake_network.dart';
 import '../../../helpers/order_fixtures.dart';
 import '../../../helpers/orders_test_app.dart';
+import '../../../helpers/sync_test_setup.dart';
 
 const _networkError = ApiException(kind: ApiErrorKind.network);
 
@@ -28,6 +33,12 @@ void main() {
 
   setUpAll(() async {
     registerFallbackValue(OrderStatus.draft);
+    registerFallbackValue(
+      const OrderInput(
+        customer: OrderCustomer(uuid: 'x', name: 'x'),
+        items: [],
+      ),
+    );
     await initializeDateFormatting(Formatters.locale);
   });
 
@@ -39,7 +50,6 @@ void main() {
   });
   tearDown(() => db.close());
 
-  /// Responde `GET /orders?page=[page]` sem filtro (ou com [status]).
   void answerPage(
     int page,
     FutureOr<Paged<OrderDto>> Function() answer, {
@@ -57,22 +67,50 @@ void main() {
     ).thenAnswer((_) async => answer());
   }
 
-  Future<void> pumpPage(WidgetTester tester, {bool asAdmin = false}) =>
-      pumpOrdersApp(
-        tester,
-        db: db,
-        ordersApi: api,
-        catalogApi: catalog,
-        now: now,
-        user: asAdmin ? admin : seller,
-      );
+  Future<void> pumpPage(
+    WidgetTester tester, {
+    bool asAdmin = false,
+    FakeNetwork? network,
+  }) => pumpOrdersApp(
+    tester,
+    db: db,
+    ordersApi: api,
+    catalogApi: catalog,
+    now: now,
+    user: asAdmin ? admin : seller,
+    network: network,
+  );
+
+  Future<void> seedPending(WidgetTester tester, int count) =>
+      tester.runAsync(() async {
+        final repository = ordersRepository(
+          api: MockOrdersApi(),
+          db: db,
+          clock: () => now,
+        );
+        for (var i = 1; i <= count; i++) {
+          await repository.createOrder(
+            ownerUuid: seller.uuid,
+            input: OrderInput(
+              customer: OrderCustomer(uuid: 'c-$i', name: 'Pendente $i Ltda'),
+              items: const [
+                OrderLineInput(
+                  productUuid: 'prod-1',
+                  productName: 'Café Torrado 500g',
+                  quantity: 1,
+                  unitPriceCents: 1890,
+                ),
+              ],
+            ),
+          );
+        }
+      });
 
   Finder headerChip(String label) => find.descendant(
     of: find.byType(OrdersHeader),
     matching: find.text(label),
   );
 
-  /// Os chips rolam na horizontal: traz o chip para a tela antes de tocar.
   Future<void> tapChip(WidgetTester tester, String label) async {
     await tester.ensureVisible(headerChip(label));
     await tester.pump();
@@ -114,13 +152,11 @@ void main() {
 
       expect(find.text('Nenhum pedido ainda'), findsOneWidget);
       expect(find.text('Criar primeiro pedido'), findsOneWidget);
-      // O CTA do vazio substitui o FAB.
       expect(find.text('Novo pedido'), findsNothing);
 
       await tester.tap(find.text('Criar primeiro pedido'));
       await settle(tester);
 
-      // Abre o formulário de novo pedido.
       expect(find.text('Novo pedido'), findsOneWidget);
       expect(find.text('Salvar pedido'), findsOneWidget);
     },
@@ -173,7 +209,6 @@ void main() {
       await pumpPage(tester);
       await settle(tester);
 
-      // A lista curta monta o rodapé, que dispara o loadMore da página 2.
       expect(find.text('Não carregou a página 2'), findsOneWidget);
       expect(find.text('Cliente 1 Ltda'), findsOneWidget);
       expect(find.text('Cliente 2 Ltda'), findsOneWidget);
@@ -192,7 +227,6 @@ void main() {
           status: any(named: 'status'),
         ),
       ).called(2);
-      // Última página: não pede a 3.
       verifyNever(
         () => api.list(
           page: 3,
@@ -273,7 +307,6 @@ void main() {
 
     await tester.enterText(search, 'padaria');
     await tester.pump(const Duration(milliseconds: 299));
-    // Ainda no debounce: nada mudou.
     expect(find.text('Mercado Bom Preço'), findsOneWidget);
 
     await tester.pump(const Duration(milliseconds: 1));
@@ -282,7 +315,6 @@ void main() {
     expect(find.text('Mercado Bom Preço'), findsNothing);
     expect(find.text('Mercearia Sol'), findsNothing);
 
-    // CNPJ só com os dígitos acha o documento com máscara.
     await tester.enterText(search, '44555666');
     await tester.pump(const Duration(milliseconds: 300));
     await settle(tester, frames: 3);
@@ -294,7 +326,6 @@ void main() {
     await settle(tester, frames: 3);
     expect(find.text('Nenhum pedido encontrado'), findsOneWidget);
 
-    // Limpar também passa pelo debounce.
     await tester.tap(find.byTooltip('Limpar busca'));
     await tester.pump(const Duration(milliseconds: 300));
     await settle(tester, frames: 3);
@@ -302,7 +333,6 @@ void main() {
     expect(find.text('Padaria Central'), findsOneWidget);
     expect(find.text('Mercearia Sol'), findsOneWidget);
 
-    // A busca é local: a API foi chamada só na abertura.
     verify(
       () => api.list(
         page: any(named: 'page'),
@@ -324,7 +354,6 @@ void main() {
 
       await pumpPage(tester);
       await settle(tester, frames: 3);
-      // Busca digitada antes de a primeira página chegar.
       await tester.enterText(find.byType(TextField), 'cliente 1');
       await tester.pump(const Duration(milliseconds: 300));
       firstPage.complete(pageOf(orderDtos(1, 2), last: 2, total: 4));
@@ -404,10 +433,7 @@ void main() {
     verify(() => api.get('srv-1')).called(1);
   });
 
-  Future<void> refreshFailsWithCache(
-    WidgetTester tester, {
-    required Duration? latency,
-  }) async {
+  Future<void> seedSynced(WidgetTester tester) async {
     await tester.runAsync(() async {
       final seedApi = MockOrdersApi();
       when(
@@ -417,12 +443,18 @@ void main() {
           status: any(named: 'status'),
         ),
       ).thenAnswer((_) async => pageOf(orderDtos(1, 2)));
-      await OrdersRepository(
+      await ordersRepository(
         api: seedApi,
         db: db,
-        newId: sequentialIds(),
       ).fetchPage(ownerUuid: seller.uuid, page: 1);
     });
+  }
+
+  Future<void> refreshFailsWithCache(
+    WidgetTester tester, {
+    required Duration? latency,
+  }) async {
+    await seedSynced(tester);
     answerPage(1, () async {
       if (latency != null) await Future<void>.delayed(latency);
       throw _networkError;
@@ -456,6 +488,167 @@ void main() {
     'snackbar',
     (tester) => refreshFailsWithCache(tester, latency: null),
   );
+
+  group('offline', () {
+    testWidgets('sem pendências: faixa, rodapé e nenhum snackbar', (
+      tester,
+    ) async {
+      await seedSynced(tester);
+      answerPage(1, () => throw _networkError);
+      await pumpPage(tester, network: FakeNetwork(up: false));
+      await settle(tester);
+
+      expect(
+        find.textContaining('Você está offline.', findRichText: true),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          'Mostrando os pedidos salvos no aparelho. Conecte-se para carregar '
+          'mais.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byType(SnackBar), findsNothing);
+      expect(find.text('Sincronizado'), findsNWidgets(2));
+    });
+
+    for (final (count, message) in [
+      (1, '1 alteração será enviada quando a conexão voltar.'),
+      (3, '3 alterações serão enviadas quando a conexão voltar.'),
+    ]) {
+      testWidgets('$count na fila: conta na faixa e no botão', (tester) async {
+        await seedPending(tester, count);
+        answerPage(1, () => throw _networkError);
+        await pumpPage(tester, network: FakeNetwork(up: false));
+        await settle(tester);
+
+        expect(
+          find.textContaining(message, findRichText: true),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byType(SyncButton),
+            matching: find.text('$count'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Pendente'), findsNWidgets(count));
+      });
+    }
+
+    testWidgets('a rede volta: a faixa some e a fila sobe sozinha', (
+      tester,
+    ) async {
+      await seedPending(tester, 1);
+      answerPage(1, () => throw _networkError);
+      final network = FakeNetwork(up: false);
+      await pumpPage(tester, network: network);
+      await settle(tester);
+      verifyNever(() => api.create(any()));
+
+      final created = orderDto(1, customerName: 'Pendente 1 Ltda');
+      when(() => api.create(any())).thenAnswer((_) async => created);
+      answerPage(1, () => pageOf([created]));
+      network.change(up: true);
+      await settle(tester);
+
+      verify(() => api.create(any())).called(1);
+      expect(find.byType(OfflineBar), findsNothing);
+      expect(find.text('Pendente'), findsNothing);
+      expect(find.text('Sincronizado'), findsOneWidget);
+      expect(find.byTooltip('Sincronizar agora'), findsOneWidget);
+    });
+
+    testWidgets('tocar em sincronizar explica que falta internet', (
+      tester,
+    ) async {
+      await seedPending(tester, 1);
+      answerPage(1, () => throw _networkError);
+      await pumpPage(tester, network: FakeNetwork(up: false));
+      await settle(tester);
+
+      await tester.tap(find.byType(SyncButton));
+      await settle(tester, frames: 3);
+
+      expect(find.textContaining('Sem conexão.'), findsOneWidget);
+      verifyNever(() => api.create(any()));
+    });
+
+    testWidgets('servidor que voltou: tocar em sincronizar confere na hora e '
+        'envia', (tester) async {
+      await seedPending(tester, 1);
+      var reachable = false;
+      answerPage(1, () => throw _networkError);
+      when(() => api.create(any())).thenThrow(_networkError);
+      await pumpOrdersApp(
+        tester,
+        db: db,
+        ordersApi: api,
+        catalogApi: catalog,
+        now: now,
+        serverProbe: () async => reachable,
+      );
+      await settle(tester);
+      expect(find.byType(OfflineBar), findsOneWidget);
+
+      reachable = true;
+      final created = orderDto(1, customerName: 'Pendente 1 Ltda');
+      when(() => api.create(any())).thenAnswer((_) async => created);
+      answerPage(1, () => pageOf([created]));
+      await tester.tap(find.byType(SyncButton));
+      await settle(tester);
+
+      expect(find.byType(OfflineBar), findsNothing);
+      expect(find.text('Sincronizado'), findsOneWidget);
+    });
+
+    testWidgets('sair com pendências pede confirmação', (tester) async {
+      await seedPending(tester, 2);
+      answerPage(1, () => throw _networkError);
+      await pumpPage(tester, network: FakeNetwork(up: false));
+      await settle(tester);
+
+      await tester.tap(find.byTooltip('Conta de Bia Vendedora'));
+      await settle(tester);
+      await tester.tap(find.text('Sair'));
+      await settle(tester);
+
+      expect(find.text('Sair com pedidos pendentes?'), findsOneWidget);
+      expect(
+        find.textContaining('2 pedidos ainda não foram enviados'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Cancelar'));
+      await settle(tester);
+      expect(find.text('Meus pedidos'), findsOneWidget);
+    });
+  });
+
+  testWidgets('tocar em sincronizar envia agora o pedido em backoff', (
+    tester,
+  ) async {
+    await seedPending(tester, 1);
+    answerPage(1, () => pageOf(const []));
+    when(
+      () => api.create(any()),
+    ).thenThrow(const ApiException(kind: ApiErrorKind.http, statusCode: 429));
+    await pumpPage(tester);
+    await settle(tester);
+    verify(() => api.create(any())).called(1);
+    expect(find.text('Pendente'), findsOneWidget);
+
+    final created = orderDto(1, customerName: 'Pendente 1 Ltda');
+    when(() => api.create(any())).thenAnswer((_) async => created);
+    answerPage(1, () => pageOf([created]));
+    await tester.tap(find.byType(SyncButton));
+    await settle(tester);
+
+    verify(() => api.create(any())).called(1);
+    expect(find.text('Sincronizado'), findsOneWidget);
+    expect(find.text('Pendente'), findsNothing);
+  });
 
   testWidgets('puxar para atualizar busca a primeira página de novo', (
     tester,

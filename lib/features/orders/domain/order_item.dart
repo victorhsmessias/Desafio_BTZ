@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart' show immutable;
 
-/// Item do pedido, com o preço gravado na hora (em centavos).
 @immutable
 class OrderItem {
   const OrderItem({

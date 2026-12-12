@@ -6,24 +6,25 @@ import '../theme/app_typography.dart';
 
 enum NoticeType { info, warning, error }
 
-/// Aviso em caixa (informativo, atenção ou erro), conforme o DESIGN.md.
 class NoticeBanner extends StatelessWidget {
   const NoticeBanner({
     super.key,
     required this.type,
     required this.message,
     this.title,
+    this.icon,
   });
 
   final NoticeType type;
   final String? title;
   final String message;
+  final IconData? icon;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final text = Theme.of(context).textTheme;
-    final (tone, icon) = switch (type) {
+    final (tone, defaultIcon) = switch (type) {
       NoticeType.info => (palette.noticeInfo, Icons.info_outline),
       NoticeType.warning => (
         palette.noticeWarning,
@@ -46,7 +47,7 @@ class NoticeBanner extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon, color: tone.foreground, size: 22),
+            Icon(icon ?? defaultIcon, color: tone.foreground, size: 22),
             const SizedBox(width: AppSpacing.md),
             Expanded(
               child: Column(

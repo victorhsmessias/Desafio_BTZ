@@ -4,10 +4,6 @@ import '../../../../app/theme/app_palette.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../domain/order_status.dart';
 
-/// Chip neutro do status do pedido (Rascunho, Enviado, Faturado).
-///
-/// Não confundir com o badge de sincronização: status usa só as cores
-/// `status*` da paleta, nunca as de sincronização.
 class StatusChip extends StatelessWidget {
   const StatusChip({super.key, required this.status});
 

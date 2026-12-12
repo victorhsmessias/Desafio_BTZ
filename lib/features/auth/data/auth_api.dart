@@ -9,7 +9,6 @@ import '../../../core/network/dio_provider.dart';
 import '../domain/auth_user.dart';
 import 'models/auth_user_dto.dart';
 
-/// Resposta do login (`UserTokenResource`).
 @immutable
 class LoginResponse {
   const LoginResponse({
@@ -23,7 +22,6 @@ class LoginResponse {
   final AuthUser user;
 }
 
-/// Chamadas de autenticação. Erros saem sempre como [ApiException].
 class AuthApi {
   AuthApi(this._dio);
 
@@ -52,7 +50,6 @@ class AuthApi {
 
   Future<void> logout() => _call(() => _dio.post<Object?>(ApiRoutes.logout));
 
-  /// `GET /candidate`: só a `X-Api-Key`. 401 aqui significa chave inválida.
   Future<void> checkApiKey() =>
       _call(() => _dio.get<Object?>(ApiRoutes.candidate));
 

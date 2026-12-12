@@ -1,7 +1,6 @@
 import '../../../../core/utils/money.dart';
 import '../../domain/product.dart';
 
-/// Conversão do `ProductResource` da API (preço em texto → centavos).
 abstract final class ProductDto {
   static Product fromJson(Map<String, dynamic> json) => Product(
     uuid: json['uuid'] as String,

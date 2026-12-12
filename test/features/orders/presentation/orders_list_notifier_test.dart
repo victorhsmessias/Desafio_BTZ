@@ -8,6 +8,8 @@ import 'package:pedidos_em_campo/core/database/app_database.dart';
 import 'package:pedidos_em_campo/core/database/database_provider.dart';
 import 'package:pedidos_em_campo/core/network/api_envelope.dart';
 import 'package:pedidos_em_campo/core/network/api_exception.dart';
+import 'package:pedidos_em_campo/core/storage/secure_storage.dart';
+import 'package:pedidos_em_campo/core/sync/connectivity.dart';
 import 'package:pedidos_em_campo/core/utils/clock.dart';
 import 'package:pedidos_em_campo/core/utils/id_generator.dart';
 import 'package:pedidos_em_campo/features/auth/domain/auth_user.dart';
@@ -20,13 +22,14 @@ import 'package:pedidos_em_campo/features/orders/data/orders_api.dart';
 import 'package:pedidos_em_campo/features/orders/domain/order_status.dart';
 import 'package:pedidos_em_campo/features/orders/presentation/orders_list_notifier.dart';
 
+import '../../../helpers/fake_network.dart';
+import '../../../helpers/in_memory_store.dart';
 import '../../../helpers/order_fixtures.dart';
 
 class _MockOrdersApi extends Mock implements OrdersApi {}
 
 class _MockCatalogApi extends Mock implements CatalogApi {}
 
-/// Usuário logado trocável nos testes.
 class _TestUser extends Notifier<AuthUser?> {
   _TestUser([this._initial = _seller]);
 
@@ -61,6 +64,8 @@ void main() {
   late AppDatabase db;
   late _MockOrdersApi api;
   late _MockCatalogApi catalog;
+  late FakeNetwork network;
+  late InMemoryStore storage;
 
   setUpAll(() => registerFallbackValue(OrderStatus.draft));
 
@@ -68,6 +73,8 @@ void main() {
     db = AppDatabase(NativeDatabase.memory());
     api = _MockOrdersApi();
     catalog = _MockCatalogApi();
+    network = FakeNetwork();
+    storage = InMemoryStore();
     final emptyMeta = const PageMeta(
       currentPage: 1,
       perPage: 100,
@@ -83,7 +90,6 @@ void main() {
   });
   tearDown(() => db.close());
 
-  /// Responde `GET /orders?page=[page]` (qualquer status, salvo [status]).
   void answerPage(
     int page,
     FutureOr<Paged<OrderDto>> Function() answer, {
@@ -100,7 +106,6 @@ void main() {
     ).thenAnswer((_) async => answer());
   }
 
-  /// 25 pedidos no servidor: página 1 com 20, página 2 com 5.
   void serverWith25() {
     answerPage(1, () => pageOf(orderDtos(1, 20), last: 2, total: 25));
     answerPage(
@@ -119,15 +124,16 @@ void main() {
         clockProvider.overrideWithValue(() => now),
         idGeneratorProvider.overrideWithValue(sequentialIds()),
         currentUserProvider.overrideWith((ref) => ref.watch(_testUserProvider)),
+        secureStorageProvider.overrideWithValue(storage),
+        networkMonitorProvider.overrideWithValue(network),
+        serverProbeProvider.overrideWithValue(() async => true),
       ],
     );
     addTearDown(c.dispose);
-    // Mantém o provider vivo e o estado atualizado durante o teste.
     c.listen(ordersListProvider, (_, _) {}, fireImmediately: true);
     return c;
   }
 
-  /// Espera o estado da lista satisfazer [test].
   Future<OrdersListState> until(
     ProviderContainer c,
     bool Function(OrdersListState state) test,
@@ -153,11 +159,13 @@ void main() {
     final c = container();
 
     expect(c.read(ordersListProvider).showSkeleton, isTrue);
-    final state = await until(c, (s) => idle(s) && s.orders.length == 20);
+    final state = await until(
+      c,
+      (s) => idle(s) && s.orders.length == 20 && s.selectedCount == 20,
+    );
 
     expect(state.page, 1);
     expect(state.hasMore, isTrue);
-    expect(state.total, 25);
     expect(state.lastUpdatedAt, now);
     expect(state.showSkeleton, isFalse);
     expect(state.orders.first.serverUuid, 'srv-1');
@@ -352,6 +360,81 @@ void main() {
 
     expect(state.orders.single.serverUuid, 'srv-9');
     expect(state.orders.single.ownerUserUuid, _admin.uuid);
+  });
+
+  test('o contador vem do banco (não do total da API) e segue o '
+      'filtro', () async {
+    answerPage(
+      1,
+      () => pageOf(
+        [
+          orderDto(1),
+          orderDto(2, status: OrderStatus.sent),
+          orderDto(3, status: OrderStatus.sent),
+        ],
+        last: 5,
+        total: 90,
+      ),
+    );
+    final c = container();
+    final all = await until(c, (s) => idle(s) && s.selectedCount == 3);
+    expect(all.counts, {OrderStatus.draft: 1, OrderStatus.sent: 2});
+
+    answerPage(1, () => throw _networkError, status: OrderStatus.sent);
+    await notifier(c).setFilter(OrderStatus.sent);
+    expect(c.read(ordersListProvider).selectedCount, 2);
+
+    notifier(c).setQuery('não existe');
+    final searched = await until(c, (s) => s.orders.isEmpty);
+    expect(searched.selectedCount, 2);
+  });
+
+  test('sem rede, busca ou filtro sem resultado não diz que falta pedido '
+      'salvo', () async {
+    answerPage(1, () => pageOf(orderDtos(1, 5)));
+    final first = container();
+    await until(first, (s) => idle(s) && s.orders.length == 5);
+    first.dispose();
+
+    answerPage(1, () => throw _networkError);
+    final c = container();
+    await until(c, (s) => idle(s) && s.refreshError != null);
+    notifier(c).setQuery('não existe');
+    final state = await until(c, (s) => s.orders.isEmpty);
+
+    expect(state.showFullError, isFalse);
+    expect(state.showEmpty, isTrue);
+    expect(state.isFiltered, isTrue);
+  });
+
+  test('a rede volta: busca a primeira página de novo', () async {
+    network = FakeNetwork(up: false);
+    answerPage(1, () => throw _networkError);
+    final c = container();
+    await until(c, (s) => idle(s) && s.refreshError != null);
+    expect(c.read(onlineProvider), isFalse);
+
+    answerPage(1, () => pageOf(orderDtos(1, 2)));
+    network.change(up: true);
+
+    final state = await until(c, (s) => idle(s) && s.orders.length == 2);
+    expect(state.refreshError, isNull);
+  });
+
+  test('o horário da última sincronização vale ao abrir sem rede', () async {
+    answerPage(1, () => pageOf(orderDtos(1, 2)));
+    final first = container();
+    await until(first, (s) => idle(s) && s.orders.length == 2);
+    first.dispose();
+    expect(storage.values[StorageKeys.lastRefreshAt(_seller.uuid)], isNotNull);
+
+    answerPage(1, () => throw _networkError);
+    final c = container();
+    final state = await until(
+      c,
+      (s) => idle(s) && s.refreshError != null && s.lastUpdatedAt != null,
+    );
+    expect(state.lastUpdatedAt, now);
   });
 
   test('sem usuário logado não busca nada', () async {

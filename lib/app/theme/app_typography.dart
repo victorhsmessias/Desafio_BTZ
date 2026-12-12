@@ -1,18 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Tipografia Manrope (empacotada em assets/fonts) mapeada no `TextTheme`.
-///
-/// | Papel do DESIGN.md      | TextTheme        | Atalho              |
-/// | ----------------------- | ---------------- | ------------------- |
-/// | Título do login 28/800  | headlineMedium   | `loginTitle`        |
-/// | Display 26/800          | headlineSmall    | `display`           |
-/// | Valor 22/800 tabular    | titleLarge       | `value`             |
-/// | Título de tela 17/800   | titleMedium      | `screenTitle`       |
-/// | Item 15/700             | titleSmall       | `item`              |
-/// | Corpo 14/400            | bodyMedium       | `body`              |
-/// | Legenda 12.5/500        | bodySmall        | `caption`           |
-/// | Rótulo de seção 12/700  | labelSmall       | `sectionLabel`      |
-/// | Botão 15/700            | labelLarge       | —                   |
 abstract final class AppTypography {
   static const fontFamily = 'Manrope';
 
@@ -42,7 +29,6 @@ abstract final class AppTypography {
       displaySmall: style(28, FontWeight.w800, letterSpacing: -0.56),
       headlineLarge: style(28, FontWeight.w800),
       headlineMedium: style(28, FontWeight.w800, height: 1.2),
-      // 26 / 800, letterSpacing -0.02em
       headlineSmall: style(
         26,
         FontWeight.w800,
@@ -57,7 +43,6 @@ abstract final class AppTypography {
       bodySmall: style(12.5, FontWeight.w500, color: secondary, height: 1.35),
       labelLarge: style(15, FontWeight.w700),
       labelMedium: style(13, FontWeight.w700),
-      // 12 / 700, maiúsculas (no widget), letterSpacing 0.06em
       labelSmall: style(
         12,
         FontWeight.w700,
@@ -68,7 +53,6 @@ abstract final class AppTypography {
   }
 }
 
-/// Nomes do DESIGN.md para os estilos do `TextTheme`.
 extension AppTextStyles on TextTheme {
   TextStyle get loginTitle => headlineMedium!;
   TextStyle get display => headlineSmall!;
@@ -78,6 +62,5 @@ extension AppTextStyles on TextTheme {
   TextStyle get body => bodyMedium!;
   TextStyle get caption => bodySmall!;
 
-  /// Use com o texto em maiúsculas (`'OBSERVAÇÃO'`).
   TextStyle get sectionLabel => labelSmall!;
 }

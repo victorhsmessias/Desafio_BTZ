@@ -14,12 +14,10 @@ class LoginFormState {
   final LoginFailure? failure;
 }
 
-/// Envio do formulário de login.
 class LoginNotifier extends Notifier<LoginFormState> {
   @override
   LoginFormState build() => const LoginFormState();
 
-  /// Devolve `true` se entrou.
   Future<bool> submit({
     required String email,
     required String password,
@@ -51,7 +49,6 @@ class LoginNotifier extends Notifier<LoginFormState> {
     }
   }
 
-  /// Some com o erro quando o usuário volta a digitar.
   void clearFailure() {
     if (state.failure != null) state = const LoginFormState();
   }
@@ -61,7 +58,6 @@ final loginProvider = NotifierProvider<LoginNotifier, LoginFormState>(
   LoginNotifier.new,
 );
 
-/// E-mail lembrado no último login (para preencher o campo).
 final rememberedEmailProvider = FutureProvider.autoDispose<String?>(
   (ref) => ref.watch(authRepositoryProvider).rememberedEmail(),
 );

@@ -7,22 +7,21 @@ import 'package:mocktail/mocktail.dart';
 import 'package:pedidos_em_campo/app/router.dart';
 import 'package:pedidos_em_campo/core/database/app_database.dart';
 import 'package:pedidos_em_campo/core/network/api_exception.dart';
+import 'package:pedidos_em_campo/core/sync/sync_status.dart';
 import 'package:pedidos_em_campo/core/utils/formatters.dart';
 import 'package:pedidos_em_campo/features/auth/domain/auth_user.dart';
 import 'package:pedidos_em_campo/features/orders/data/models/order_dto.dart';
-import 'package:pedidos_em_campo/features/orders/data/orders_repository.dart';
-import 'package:pedidos_em_campo/features/orders/domain/order_failures.dart';
 import 'package:pedidos_em_campo/features/orders/domain/order_status.dart';
-import 'package:pedidos_em_campo/features/orders/presentation/order_error_messages.dart';
 import 'package:pedidos_em_campo/features/orders/presentation/orders_page.dart';
 
+import '../../../helpers/fake_network.dart';
 import '../../../helpers/order_fixtures.dart';
 import '../../../helpers/orders_test_app.dart';
+import '../../../helpers/sync_test_setup.dart';
 
 const _networkError = ApiException(kind: ApiErrorKind.network);
 const _notFound = ApiException(kind: ApiErrorKind.http, statusCode: 404);
 
-/// Total do pedido com [coffee] e [sugar] (22680 + 4392).
 const _total = 27072;
 
 void main() {
@@ -55,10 +54,6 @@ void main() {
     items: const [coffee, sugar],
   );
 
-  /// Grava no banco o pedido `srv-1` (`local-1`) como veio da lista; com
-  /// [itemsCached], também o detalhe com os itens. Grava ainda o cliente e
-  /// os produtos no cache do catálogo. [owner] é o usuário logado dono do
-  /// cache.
   Future<void> seed(
     WidgetTester tester, {
     bool itemsCached = false,
@@ -78,11 +73,7 @@ void main() {
       );
       when(() => seedApi.get('srv-1'))
           .thenAnswer((_) async => withItems(status: status));
-      final repository = OrdersRepository(
-        api: seedApi,
-        db: db,
-        newId: sequentialIds(),
-      );
+      final repository = ordersRepository(api: seedApi, db: db);
       await repository.fetchPage(ownerUuid: owner.uuid, page: 1);
       if (itemsCached) {
         await repository.fetchDetail(ownerUuid: owner.uuid, localId: 'local-1');
@@ -124,6 +115,7 @@ void main() {
     WidgetTester tester, {
     String localId = 'local-1',
     AuthUser user = seller,
+    FakeNetwork? network,
   }) => pumpOrdersApp(
     tester,
     db: db,
@@ -131,6 +123,7 @@ void main() {
     catalogApi: catalog,
     now: now,
     user: user,
+    network: network,
     initialLocation: AppRoutes.orderDetailPath(localId),
   );
 
@@ -211,7 +204,6 @@ void main() {
       expect(find.text('Não foi possível carregar os itens'), findsOneWidget);
       expect(find.text('Cliente 1 Ltda'), findsOneWidget);
       expect(find.text(Formatters.cents(_total)), findsOneWidget);
-      // Sem itens no aparelho não há o que mostrar: não é só um aviso.
       expect(
         find.text(
           'Não foi possível atualizar. Mostrando o pedido salvo no aparelho.',
@@ -229,8 +221,6 @@ void main() {
     },
   );
 
-  /// Itens em cache e `GET /orders/{uuid}` falhando depois de [latency]
-  /// (`null` = falha imediata, antes de o banco responder).
   Future<void> fetchFailsWithCache(
     WidgetTester tester, {
     required Duration? latency,
@@ -315,7 +305,6 @@ void main() {
   );
 
   group('ações', () {
-    /// Botão (Outlined/Filled) com o rótulo [label].
     Finder button(String label) => find.ancestor(
       of: find.text(label),
       matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
@@ -398,7 +387,6 @@ void main() {
         expect(find.text('Não foi possível carregar os itens'), findsOneWidget);
         expect(button('Editar'), findsOneWidget);
         expect(isEnabled(tester, 'Editar'), isFalse);
-        // Enviar não depende dos itens.
         expect(isEnabled(tester, 'Enviar pedido'), isTrue);
       },
     );
@@ -434,7 +422,6 @@ void main() {
         expect(find.text('Enviado'), findsOneWidget);
         expect(find.text('Rascunho'), findsNothing);
         expect(find.text('Pedido enviado.'), findsOneWidget);
-        // Enviado: o vendedor não tem mais ações.
         expect(find.text('Enviar pedido'), findsNothing);
         expect(find.text('Editar'), findsNothing);
 
@@ -468,15 +455,10 @@ void main() {
     });
 
     testWidgets(
-      '409 ao enviar mostra a mensagem de conflito e a versão do servidor',
+      '409 ao enviar: o pedido segue pendente, com o motivo no detalhe',
       (tester) async {
         await seed(tester, itemsCached: true);
-        var gets = 0;
-        // Primeira leitura (abertura): versão 1; releitura após o 409: o
-        // pedido mudou no servidor (versão 2, ainda rascunho → E35).
-        when(() => api.get('srv-1')).thenAnswer(
-          (_) async => gets++ == 0 ? withItems() : withItems(version: 2),
-        );
+        when(() => api.get('srv-1')).thenAnswer((_) async => withItems());
         when(() => api.changeStatus('srv-1', OrderStatus.sent, version: 1))
             .thenThrow(
               const ApiException(
@@ -494,26 +476,15 @@ void main() {
         await tester.tap(find.text('Enviar'));
         await settle(tester);
 
-        expect(
-          find.text(
-            orderErrorMessage(
-              const OrderConflictException(
-                localId: 'local-1',
-                kind: OrderConflictKind.staleVersion,
-              ),
-            ),
-          ),
-          findsOneWidget,
-        );
-        expect(find.text('Pedido enviado.'), findsNothing);
-        expect(find.text('Rascunho'), findsOneWidget);
-        // As ações voltam a ficar disponíveis.
-        expect(isEnabled(tester, 'Enviar pedido'), isTrue);
+        expect(find.text('Não foi possível sincronizar'), findsOneWidget);
+        expect(find.textContaining('Versão desatualizada.'), findsOneWidget);
+        expect(find.text('Pendente'), findsOneWidget);
 
         final row = await tester.runAsync(
           () => db.select(db.orders).getSingle(),
         );
-        expect(row!.version, 2);
+        expect(row!.syncStatus, SyncStatus.pending);
+        expect(row.version, 1);
       },
     );
 
@@ -588,12 +559,18 @@ void main() {
       },
     );
 
-    testWidgets('falha de rede ao excluir avisa e mantém o pedido na tela', (
-      tester,
-    ) async {
+    testWidgets('excluir sem resposta do servidor: o pedido sai da tela e a '
+        'exclusão fica na fila', (tester) async {
       await seed(tester, itemsCached: true);
       when(() => api.get('srv-1')).thenAnswer((_) async => withItems());
       when(() => api.delete('srv-1', version: 1)).thenThrow(_networkError);
+      when(
+        () => api.list(
+          page: any(named: 'page'),
+          perPage: any(named: 'perPage'),
+          status: any(named: 'status'),
+        ),
+      ).thenAnswer((_) async => pageOf([orderDto(1)]));
 
       await pumpDetail(tester);
       await settle(tester);
@@ -605,12 +582,61 @@ void main() {
       await tester.tap(find.text('Excluir'));
       await settle(tester);
 
-      expect(find.text(orderErrorMessage(_networkError)), findsOneWidget);
-      expect(find.text('Pedido excluído.'), findsNothing);
-      expect(find.byType(OrdersPage), findsNothing);
-      expect(find.text('Cliente 1 Ltda'), findsOneWidget);
-      final remaining = await tester.runAsync(() => db.select(db.orders).get());
-      expect(remaining, hasLength(1));
+      expect(find.byType(OrdersPage), findsOneWidget);
+      expect(find.text('Cliente 1 Ltda'), findsNothing);
+      final queued = await tester.runAsync(
+        () => db.select(db.syncQueue).getSingle(),
+      );
+      expect(queued!.operation, SyncOperation.delete);
+      expect(queued.nextAttemptAt, isNotNull);
+    });
+
+    testWidgets('offline: enviar fica salvo no aparelho e sobe quando a rede '
+        'volta', (tester) async {
+      await seed(tester, itemsCached: true);
+      when(() => api.get('srv-1')).thenAnswer((_) async => throw _networkError);
+      when(() => api.changeStatus('srv-1', OrderStatus.sent, version: 1))
+          .thenAnswer(
+            (_) async => withItems(status: OrderStatus.sent, version: 2),
+          );
+      final network = FakeNetwork(up: false);
+
+      await pumpDetail(tester, network: network);
+      await settle(tester);
+      expect(find.text('Sincronizado'), findsOneWidget);
+      expect(find.text('Total'), findsOneWidget);
+
+      await tester.tap(find.text('Enviar pedido'));
+      await settle(tester);
+      await tester.tap(find.text('Enviar'));
+      await settle(tester);
+
+      expect(find.text('Enviado'), findsOneWidget);
+      expect(find.text('Pendente'), findsOneWidget);
+      expect(find.text('Salvo no aparelho'), findsOneWidget);
+      expect(
+        find.text('Será enviado quando a internet voltar.'),
+        findsOneWidget,
+      );
+      expect(find.text('Total estimado'), findsOneWidget);
+      expect(find.text('Confirmado ao sincronizar'), findsOneWidget);
+      expect(
+        find.text(
+          'Envio salvo no aparelho. O pedido sobe quando houver internet.',
+        ),
+        findsOneWidget,
+      );
+      verifyNever(
+        () => api.changeStatus(any(), any(), version: any(named: 'version')),
+      );
+
+      network.change(up: true);
+      await settle(tester);
+
+      verify(() => api.changeStatus('srv-1', OrderStatus.sent, version: 1))
+          .called(1);
+      expect(find.text('Sincronizado'), findsOneWidget);
+      expect(find.text('Salvo no aparelho'), findsNothing);
     });
   });
 }

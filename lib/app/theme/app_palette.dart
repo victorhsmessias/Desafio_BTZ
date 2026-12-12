@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app_colors.dart';
 
-/// Par de cores de fundo e conteúdo (texto/ícone) de chips, badges e avisos.
 @immutable
 class ToneColors {
   const ToneColors({
@@ -32,11 +31,6 @@ class ToneColors {
   int get hashCode => Object.hash(background, foreground, border);
 }
 
-/// Cores semânticas que o `ColorScheme` não cobre.
-///
-/// Status do pedido usa [statusDraft]/[statusSent]/[statusInvoiced] (neutros);
-/// sincronização usa [syncSynced]/[syncPending]/[syncConflict] (coloridos).
-/// As duas famílias nunca se misturam.
 @immutable
 class AppPalette extends ThemeExtension<AppPalette> {
   const AppPalette({
@@ -85,8 +79,6 @@ class AppPalette extends ThemeExtension<AppPalette> {
   final ToneColors noticeInfo;
   final ToneColors noticeWarning;
   final ToneColors noticeError;
-
-  /// Fundo das células alteradas na tela de conflito.
   final Color diff;
 
   static const light = AppPalette(
@@ -289,6 +281,5 @@ class AppPalette extends ThemeExtension<AppPalette> {
 }
 
 extension AppPaletteContext on BuildContext {
-  /// Cores semânticas do tema atual.
   AppPalette get palette => Theme.of(this).extension<AppPalette>()!;
 }

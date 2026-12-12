@@ -13,7 +13,6 @@ import 'api_key_problem_notifier.dart';
 import 'login_notifier.dart';
 import 'session_notifier.dart';
 
-/// Tela de login (docs/design/login.png).
 class LoginPage extends ConsumerStatefulWidget {
   const LoginPage({super.key});
 
@@ -34,8 +33,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   @override
   void initState() {
     super.initState();
-    // Assinatura viva enquanto a tela existe: o e-mail é relido a cada vez
-    // que o login abre (provider autoDispose).
     ref.listenManual(rememberedEmailProvider, (_, next) {
       final email = next.value;
       if (!mounted || email == null || _email.text.isNotEmpty) return;
@@ -63,7 +60,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         );
   }
 
-  /// Erros de validação por campo aparecem sob o campo; os demais, no aviso.
   static bool _showsAsNotice(LoginFailure failure) =>
       failure.kind != LoginFailureKind.validation ||
       (failure.fieldError('email') == null &&
@@ -253,7 +249,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   }
 }
 
-/// Campo do login: rótulo acima, ícone, cantos 10 e halo no foco.
 class _LoginField extends StatefulWidget {
   const _LoginField({
     required this.label,

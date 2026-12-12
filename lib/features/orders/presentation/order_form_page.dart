@@ -8,6 +8,8 @@ import '../../../app/theme/app_shadows.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_typography.dart';
 import '../../../app/widgets/notice_banner.dart';
+import '../../../app/widgets/offline_bar.dart';
+import '../../../core/sync/connectivity.dart';
 import '../../../core/utils/formatters.dart';
 import '../../catalog/presentation/product_unit_label.dart';
 import '../domain/order.dart';
@@ -15,12 +17,12 @@ import '../domain/order_failures.dart';
 import 'order_error_messages.dart';
 import 'order_form_notifier.dart';
 import 'order_form_state.dart';
+import 'saved_snack_bar.dart';
 import 'widgets/catalog_picker_sheet.dart';
 import 'widgets/dashed_add_button.dart';
 import 'widgets/list_state_view.dart';
 import 'widgets/quantity_stepper.dart';
 
-/// Novo pedido ([localId] `null`) ou edição de um rascunho.
 class OrderFormPage extends ConsumerStatefulWidget {
   const OrderFormPage({super.key, this.localId});
 
@@ -45,9 +47,6 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage> {
     _scroll.dispose();
     super.dispose();
   }
-
-  // ---------------------------------------------------------------------------
-  // Ações
 
   Future<void> _pickCustomer(OrderFormState state) async {
     final customer = await showCustomerPicker(
@@ -88,7 +87,6 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage> {
     final savedId = await _notifier.submit();
     if (!mounted) return;
     if (savedId == null) {
-      // Leva ao aviso de erro no topo.
       if (_scroll.hasClients) {
         await _scroll.animateTo(
           0,
@@ -101,10 +99,15 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage> {
     messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(
-        SnackBar(
-          content: Text(
-            widget.localId == null ? 'Pedido criado.' : 'Pedido atualizado.',
-          ),
+        savedSnackBar(
+          context,
+          online: ref.read(onlineProvider),
+          onlineMessage: widget.localId == null
+              ? 'Pedido criado.'
+              : 'Pedido atualizado.',
+          offlineMessage:
+              'Pedido salvo no aparelho. Será enviado quando houver '
+              'internet.',
         ),
       );
     if (widget.localId == null) {
@@ -143,13 +146,11 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage> {
     return discard ?? false;
   }
 
-  // ---------------------------------------------------------------------------
-
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(_provider);
+    final online = ref.watch(onlineProvider);
 
-    // A observação vem do banco ao abrir (ou recarregar) a edição.
     ref.listen(_provider.select((s) => s.phase), (previous, next) {
       if (previous == OrderFormPhase.loading && next == OrderFormPhase.ready) {
         _notes.text = ref.read(_provider).notes;
@@ -183,58 +184,66 @@ class _OrderFormPageState extends ConsumerState<OrderFormPage> {
             child: Divider(color: context.palette.border),
           ),
         ),
-        body: switch (state.phase) {
-          OrderFormPhase.loading => const Center(
-            child: CircularProgressIndicator(
-              semanticsLabel: 'Carregando pedido',
-            ),
-          ),
-          OrderFormPhase.loadError => _StateBody(
-            icon: Icons.error_outline,
-            tone: context.palette.syncConflict,
-            title: 'Não foi possível abrir o pedido',
-            message: orderErrorMessage(state.loadError!),
-            action: state.loadError is OrderNotFoundException
-                ? FilledButton(
-                    onPressed: () => context.go(AppRoutes.home),
-                    child: const Text('Voltar para a lista'),
-                  )
-                : OutlinedButton.icon(
-                    onPressed: _notifier.reload,
-                    icon: const Icon(Icons.refresh),
-                    label: const Text('Tentar de novo'),
-                  ),
-          ),
-          OrderFormPhase.notEditable => _StateBody(
-            icon: Icons.lock_outline,
-            tone: context.palette.statusSent,
-            title: 'Este pedido não pode mais ser editado',
-            message:
-                'Só pedidos em rascunho podem ser editados. Ele já foi '
-                'enviado ou faturado.',
-            action: FilledButton(
-              onPressed: _leave,
-              child: const Text('Voltar ao pedido'),
-            ),
-          ),
-          OrderFormPhase.ready || OrderFormPhase.saving => _FormBody(
-            state: state,
-            scroll: _scroll,
-            notes: _notes,
-            onPickCustomer: () => _pickCustomer(state),
-            onPickProduct: () => _pickProduct(state),
-            onQuantity: _notifier.setQuantity,
-            onRemove: _removeLine,
-            onNotes: _notifier.setNotes,
-            onReload: _notifier.reload,
-          ),
-        },
+        body: Column(
+          children: [
+            if (!online)
+              const OfflineBar(
+                message: 'Sem conexão · o pedido será salvo no aparelho',
+              ),
+            Expanded(child: _body(context, state)),
+          ],
+        ),
         bottomNavigationBar: showForm
             ? _Footer(state: state, onSave: _save)
             : null,
       ),
     );
   }
+
+  Widget _body(BuildContext context, OrderFormState state) =>
+      switch (state.phase) {
+        OrderFormPhase.loading => const Center(
+          child: CircularProgressIndicator(semanticsLabel: 'Carregando pedido'),
+        ),
+        OrderFormPhase.loadError => _StateBody(
+          icon: Icons.error_outline,
+          tone: context.palette.syncConflict,
+          title: 'Não foi possível abrir o pedido',
+          message: orderErrorMessage(state.loadError!),
+          action: state.loadError is OrderNotFoundException
+              ? FilledButton(
+                  onPressed: () => context.go(AppRoutes.home),
+                  child: const Text('Voltar para a lista'),
+                )
+              : OutlinedButton.icon(
+                  onPressed: _notifier.reload,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Tentar de novo'),
+                ),
+        ),
+        OrderFormPhase.notEditable => _StateBody(
+          icon: Icons.lock_outline,
+          tone: context.palette.statusSent,
+          title: 'Este pedido não pode mais ser editado',
+          message:
+              'Só pedidos em rascunho podem ser editados. Ele já foi '
+              'enviado ou faturado.',
+          action: FilledButton(
+            onPressed: _leave,
+            child: const Text('Voltar ao pedido'),
+          ),
+        ),
+        OrderFormPhase.ready || OrderFormPhase.saving => _FormBody(
+          state: state,
+          scroll: _scroll,
+          notes: _notes,
+          onPickCustomer: () => _pickCustomer(state),
+          onPickProduct: () => _pickProduct(state),
+          onQuantity: _notifier.setQuantity,
+          onRemove: _removeLine,
+          onNotes: _notifier.setNotes,
+        ),
+      };
 }
 
 class _AppBarTitle extends StatelessWidget {
@@ -267,7 +276,6 @@ class _FormBody extends StatelessWidget {
     required this.onQuantity,
     required this.onRemove,
     required this.onNotes,
-    required this.onReload,
   });
 
   final OrderFormState state;
@@ -278,7 +286,6 @@ class _FormBody extends StatelessWidget {
   final void Function(String productUuid, int quantity) onQuantity;
   final ValueChanged<String> onRemove;
   final ValueChanged<String> onNotes;
-  final VoidCallback onReload;
 
   @override
   Widget build(BuildContext context) {
@@ -297,7 +304,11 @@ class _FormBody extends StatelessWidget {
       ),
       children: [
         if (submitError != null) ...[
-          _SubmitErrorNotice(error: submitError, onReload: onReload),
+          NoticeBanner(
+            type: NoticeType.error,
+            title: 'Não foi possível salvar',
+            message: orderErrorMessage(submitError),
+          ),
           const SizedBox(height: AppSpacing.lg),
         ],
         const _SectionLabel('Cliente'),
@@ -363,48 +374,6 @@ class _FormBody extends StatelessWidget {
           ),
           onChanged: onNotes,
         ),
-      ],
-    );
-  }
-}
-
-class _SubmitErrorNotice extends StatelessWidget {
-  const _SubmitErrorNotice({required this.error, required this.onReload});
-
-  final Object error;
-  final VoidCallback onReload;
-
-  @override
-  Widget build(BuildContext context) {
-    // Só oferece recarregar se a versão do servidor já está no aparelho.
-    final stale =
-        error is OrderConflictException &&
-        (error as OrderConflictException).kind ==
-            OrderConflictKind.staleVersion &&
-        (error as OrderConflictException).reloaded;
-    final message = isOfflineError(error)
-        ? 'Sem conexão. Nesta versão o pedido só é salvo com internet; o que '
-              'você preencheu continua aqui.'
-        : stale
-        ? 'Este pedido foi alterado em outro lugar. Recarregue para ver a '
-              'versão atual (suas alterações serão descartadas).'
-        : orderErrorMessage(error);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        NoticeBanner(
-          type: NoticeType.error,
-          title: 'Não foi possível salvar',
-          message: message,
-        ),
-        if (stale) ...[
-          const SizedBox(height: AppSpacing.sm),
-          OutlinedButton.icon(
-            onPressed: onReload,
-            icon: const Icon(Icons.refresh),
-            label: const Text('Recarregar pedido'),
-          ),
-        ],
       ],
     );
   }

@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart' show immutable;
 
-/// Cliente (pessoa jurídica) do catálogo.
 @immutable
 class Customer {
   const Customer({
@@ -14,12 +13,8 @@ class Customer {
 
   final String uuid;
   final String name;
-
-  /// CNPJ como veio da API (com ou sem máscara).
   final String document;
   final String city;
-
-  /// Sigla da UF.
   final String state;
   final String? phone;
 

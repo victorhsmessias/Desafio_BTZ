@@ -4,8 +4,6 @@ import '../theme/app_palette.dart';
 import '../theme/app_spacing.dart';
 import '../theme/app_typography.dart';
 
-/// Marca do app: ícone primário com o quadradinho vermelho, nome e
-/// "Força de vendas".
 class BrandHeader extends StatelessWidget {
   const BrandHeader({super.key});
 

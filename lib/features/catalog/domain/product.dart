@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart' show immutable;
 
-/// Unidade de venda do produto.
 enum ProductUnit {
   un('UN'),
   box('BOX'),
@@ -8,7 +7,6 @@ enum ProductUnit {
 
   const ProductUnit(this.apiValue);
 
-  /// Valor enviado e recebido pela API (`UN`, `BOX`, `KG`).
   final String apiValue;
 
   static ProductUnit fromApi(String value) => ProductUnit.values.firstWhere(
@@ -17,7 +15,6 @@ enum ProductUnit {
   );
 }
 
-/// Produto do catálogo, com preço em centavos.
 @immutable
 class Product {
   const Product({
@@ -34,8 +31,6 @@ class Product {
   final String name;
   final ProductUnit unit;
   final int priceCents;
-
-  /// Produto inativo não entra em pedidos novos.
   final bool active;
 
   @override

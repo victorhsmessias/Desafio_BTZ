@@ -4,8 +4,6 @@ import '../../../../app/theme/app_palette.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
 
-/// Estado de tela cheia (vazio, erro, não encontrado): ícone em círculo,
-/// título, mensagem e uma ação.
 class ListStateView extends StatelessWidget {
   const ListStateView({
     super.key,
@@ -65,8 +63,6 @@ class ListStateView extends StatelessWidget {
   }
 }
 
-/// Deixa um estado de tela cheia rolável (para o pull-to-refresh) e
-/// centralizado na área disponível.
 class ScrollableCenter extends StatelessWidget {
   const ScrollableCenter({super.key, required this.child});
 

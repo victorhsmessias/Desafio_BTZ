@@ -2,11 +2,6 @@ import 'package:flutter/foundation.dart' show immutable, mapEquals;
 
 import 'order.dart';
 
-/// Pedido para a tela de detalhe: o pedido com os itens e o que vem do
-/// catálogo em cache (cidade/UF do cliente e SKU dos produtos).
-///
-/// Os dados do catálogo podem faltar (cache ainda não baixado ou produto
-/// excluído); a tela mostra o que tiver.
 @immutable
 class OrderDetail {
   const OrderDetail({
@@ -19,11 +14,8 @@ class OrderDetail {
   final Order order;
   final String? customerCity;
   final String? customerState;
-
-  /// SKU por `product_uuid`.
   final Map<String, String> skuByProduct;
 
-  /// `"Londrina, PR"`, ou `null` sem o cliente em cache.
   String? get customerLocation {
     final city = customerCity;
     final state = customerState;

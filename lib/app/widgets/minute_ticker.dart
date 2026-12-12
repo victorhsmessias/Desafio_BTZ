@@ -5,8 +5,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/utils/clock.dart';
 
-/// Reconstrói [builder] a cada minuto com a hora atual (do `clockProvider`),
-/// para textos como "há 5 min" não ficarem parados.
 class MinuteTicker extends ConsumerStatefulWidget {
   const MinuteTicker({super.key, required this.builder});
 

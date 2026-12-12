@@ -1,9 +1,9 @@
 import 'package:flutter/foundation.dart' show immutable, listEquals;
 
+import '../../../core/sync/sync_status.dart';
 import 'order_item.dart';
 import 'order_status.dart';
 
-/// Resumo do cliente gravado no pedido.
 @immutable
 class OrderCustomer {
   const OrderCustomer({required this.uuid, required this.name, this.document});
@@ -23,7 +23,6 @@ class OrderCustomer {
   int get hashCode => Object.hash(uuid, name, document);
 }
 
-/// Vendedor dono do pedido (vem do servidor).
 @immutable
 class OrderSeller {
   const OrderSeller({required this.uuid, required this.name});
@@ -39,10 +38,6 @@ class OrderSeller {
   int get hashCode => Object.hash(uuid, name);
 }
 
-/// Pedido de venda.
-///
-/// [localId] é o uuid gerado pelo app e identifica o pedido no SQLite;
-/// [serverUuid] e [version] só existem depois de sincronizar.
 @immutable
 class Order {
   const Order({
@@ -59,9 +54,10 @@ class Order {
     this.version,
     this.itemsLoaded = false,
     this.items = const [],
+    this.syncStatus = SyncStatus.synced,
+    this.lastError,
   });
 
-  /// Marca "argumento não informado" no [copyWith].
   static const Object _unset = Object();
 
   static const maxItems = 100;
@@ -78,18 +74,15 @@ class Order {
   final int? version;
   final DateTime createdAt;
   final DateTime updatedAt;
-
-  /// Indica se [items] reflete os itens do pedido (o resumo da lista não traz).
   final bool itemsLoaded;
   final List<OrderItem> items;
+  final SyncStatus syncStatus;
+  final String? lastError;
 
-  bool get isSynced => serverUuid != null;
+  bool get existsOnServer => serverUuid != null;
 
-  /// Cópia com campos trocados.
-  ///
-  /// Os campos anuláveis ([serverUuid], [seller], [notes], [version]) aceitam
-  /// `null` explícito para limpar o valor (`copyWith(notes: null)`); omitidos,
-  /// mantêm o atual.
+  bool get isPending => syncStatus == SyncStatus.pending;
+
   Order copyWith({
     String? localId,
     Object? serverUuid = _unset,
@@ -104,6 +97,8 @@ class Order {
     DateTime? updatedAt,
     bool? itemsLoaded,
     List<OrderItem>? items,
+    SyncStatus? syncStatus,
+    Object? lastError = _unset,
   }) {
     return Order(
       localId: localId ?? this.localId,
@@ -121,6 +116,10 @@ class Order {
       updatedAt: updatedAt ?? this.updatedAt,
       itemsLoaded: itemsLoaded ?? this.itemsLoaded,
       items: items ?? this.items,
+      syncStatus: syncStatus ?? this.syncStatus,
+      lastError: identical(lastError, _unset)
+          ? this.lastError
+          : lastError as String?,
     );
   }
 
@@ -139,6 +138,8 @@ class Order {
       other.createdAt == createdAt &&
       other.updatedAt == updatedAt &&
       other.itemsLoaded == itemsLoaded &&
+      other.syncStatus == syncStatus &&
+      other.lastError == lastError &&
       listEquals(other.items, items);
 
   @override
@@ -155,6 +156,8 @@ class Order {
     createdAt,
     updatedAt,
     itemsLoaded,
+    syncStatus,
+    lastError,
     Object.hashAll(items),
   );
 

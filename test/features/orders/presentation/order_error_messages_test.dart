@@ -31,36 +31,18 @@ void main() {
       );
     });
 
-    test('409 por versão desatualizada avisa que carregou a versão atual', () {
-      const error = OrderConflictException(
-        localId: 'local-1',
-        kind: OrderConflictKind.staleVersion,
-      );
-
+    test('transição recusada no aparelho fala do status', () {
       expect(
-        orderErrorMessage(error),
-        'Este pedido foi alterado em outro lugar. Carregamos a versão atual do '
-        'servidor.',
+        orderErrorMessage(const OrderTransitionException('local-1')),
+        'O status atual do pedido não permite essa ação.',
       );
     });
 
-    test('409 por status diz que o status não permite a ação', () {
-      const error = OrderConflictException(
-        localId: 'local-1',
-        kind: OrderConflictKind.statusNotAllowed,
-      );
-
+    test('mudança recusada pede para corrigir o pedido antes', () {
       expect(
-        orderErrorMessage(error),
-        'O status atual do pedido não permite essa ação. Carregamos a versão '
-        'atual do servidor.',
-      );
-    });
-
-    test('403 diz que só o admin fatura', () {
-      expect(
-        orderErrorMessage(const OrderForbiddenException()),
-        'Só o administrador pode faturar pedidos.',
+        orderErrorMessage(const OrderSyncStoppedException('local-1')),
+        'O servidor recusou a última mudança deste pedido. Corrija o pedido '
+        'antes de continuar.',
       );
     });
 
@@ -144,7 +126,7 @@ void main() {
         isTrue,
       );
       expect(isOfflineError(_http(500)), isFalse);
-      expect(isOfflineError(const OrderForbiddenException()), isFalse);
+      expect(isOfflineError(const OrderNotFoundException('x')), isFalse);
     });
   });
 }

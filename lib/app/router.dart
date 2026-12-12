@@ -14,22 +14,16 @@ abstract final class AppRoutes {
   static const login = '/login';
   static const home = '/';
   static const orderDetail = '/pedidos/:localId';
-
-  /// Novo pedido. Declarada antes de [orderDetail], senão "novo" seria lido
-  /// como um `localId`.
   static const newOrder = '/pedidos/novo';
   static const editOrder = '/pedidos/:localId/editar';
 
-  /// `/pedidos/{localId}`.
   static String orderDetailPath(String localId) =>
       '/pedidos/${Uri.encodeComponent(localId)}';
 
-  /// `/pedidos/{localId}/editar`.
   static String editOrderPath(String localId) =>
       '${orderDetailPath(localId)}/editar';
 }
 
-/// Rotas das telas de pedidos (lista, novo, detalhe e edição).
 List<RouteBase> orderRoutes() => [
   GoRoute(
     path: AppRoutes.home,
@@ -51,8 +45,6 @@ List<RouteBase> orderRoutes() => [
   ),
 ];
 
-/// Para onde ir conforme a sessão: lendo → abertura; sem sessão → login;
-/// com sessão, fora do login e da abertura.
 String? sessionRedirect(AsyncValue<SessionState> session, String location) {
   final state = session.value;
   if (state == null) {
