@@ -174,6 +174,49 @@ class $OrdersTable extends Orders with TableInfo<$OrdersTable, OrderRow> {
     defaultValue: const Constant(false),
   );
   @override
+  late final GeneratedColumnWithTypeConverter<SyncStatus, String> syncStatus =
+      GeneratedColumn<String>(
+        'sync_status',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        defaultValue: Constant(SyncStatus.synced.name),
+      ).withConverter<SyncStatus>($OrdersTable.$convertersyncStatus);
+  static const VerificationMeta _conflictReasonMeta = const VerificationMeta(
+    'conflictReason',
+  );
+  @override
+  late final GeneratedColumn<String> conflictReason = GeneratedColumn<String>(
+    'conflict_reason',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _conflictServerJsonMeta =
+      const VerificationMeta('conflictServerJson');
+  @override
+  late final GeneratedColumn<String> conflictServerJson =
+      GeneratedColumn<String>(
+        'conflict_server_json',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _lastErrorMeta = const VerificationMeta(
+    'lastError',
+  );
+  @override
+  late final GeneratedColumn<String> lastError = GeneratedColumn<String>(
+    'last_error',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
   List<GeneratedColumn> get $columns => [
     localId,
     serverUuid,
@@ -190,6 +233,10 @@ class $OrdersTable extends Orders with TableInfo<$OrdersTable, OrderRow> {
     createdAt,
     updatedAt,
     itemsLoaded,
+    syncStatus,
+    conflictReason,
+    conflictServerJson,
+    lastError,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -316,6 +363,30 @@ class $OrdersTable extends Orders with TableInfo<$OrdersTable, OrderRow> {
         ),
       );
     }
+    if (data.containsKey('conflict_reason')) {
+      context.handle(
+        _conflictReasonMeta,
+        conflictReason.isAcceptableOrUnknown(
+          data['conflict_reason']!,
+          _conflictReasonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('conflict_server_json')) {
+      context.handle(
+        _conflictServerJsonMeta,
+        conflictServerJson.isAcceptableOrUnknown(
+          data['conflict_server_json']!,
+          _conflictServerJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('last_error')) {
+      context.handle(
+        _lastErrorMeta,
+        lastError.isAcceptableOrUnknown(data['last_error']!, _lastErrorMeta),
+      );
+    }
     return context;
   }
 
@@ -391,6 +462,24 @@ class $OrdersTable extends Orders with TableInfo<$OrdersTable, OrderRow> {
         DriftSqlType.bool,
         data['${effectivePrefix}items_loaded'],
       )!,
+      syncStatus: $OrdersTable.$convertersyncStatus.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}sync_status'],
+        )!,
+      ),
+      conflictReason: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}conflict_reason'],
+      ),
+      conflictServerJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}conflict_server_json'],
+      ),
+      lastError: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}last_error'],
+      ),
     );
   }
 
@@ -401,6 +490,8 @@ class $OrdersTable extends Orders with TableInfo<$OrdersTable, OrderRow> {
 
   static JsonTypeConverter2<OrderStatus, String, String> $converterstatus =
       const EnumNameConverter<OrderStatus>(OrderStatus.values);
+  static JsonTypeConverter2<SyncStatus, String, String> $convertersyncStatus =
+      const EnumNameConverter<SyncStatus>(SyncStatus.values);
 }
 
 class OrderRow extends DataClass implements Insertable<OrderRow> {
@@ -419,6 +510,10 @@ class OrderRow extends DataClass implements Insertable<OrderRow> {
   final DateTime createdAt;
   final DateTime updatedAt;
   final bool itemsLoaded;
+  final SyncStatus syncStatus;
+  final String? conflictReason;
+  final String? conflictServerJson;
+  final String? lastError;
   const OrderRow({
     required this.localId,
     this.serverUuid,
@@ -435,6 +530,10 @@ class OrderRow extends DataClass implements Insertable<OrderRow> {
     required this.createdAt,
     required this.updatedAt,
     required this.itemsLoaded,
+    required this.syncStatus,
+    this.conflictReason,
+    this.conflictServerJson,
+    this.lastError,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -470,6 +569,20 @@ class OrderRow extends DataClass implements Insertable<OrderRow> {
     map['created_at'] = Variable<DateTime>(createdAt);
     map['updated_at'] = Variable<DateTime>(updatedAt);
     map['items_loaded'] = Variable<bool>(itemsLoaded);
+    {
+      map['sync_status'] = Variable<String>(
+        $OrdersTable.$convertersyncStatus.toSql(syncStatus),
+      );
+    }
+    if (!nullToAbsent || conflictReason != null) {
+      map['conflict_reason'] = Variable<String>(conflictReason);
+    }
+    if (!nullToAbsent || conflictServerJson != null) {
+      map['conflict_server_json'] = Variable<String>(conflictServerJson);
+    }
+    if (!nullToAbsent || lastError != null) {
+      map['last_error'] = Variable<String>(lastError);
+    }
     return map;
   }
 
@@ -502,6 +615,16 @@ class OrderRow extends DataClass implements Insertable<OrderRow> {
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
       itemsLoaded: Value(itemsLoaded),
+      syncStatus: Value(syncStatus),
+      conflictReason: conflictReason == null && nullToAbsent
+          ? const Value.absent()
+          : Value(conflictReason),
+      conflictServerJson: conflictServerJson == null && nullToAbsent
+          ? const Value.absent()
+          : Value(conflictServerJson),
+      lastError: lastError == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastError),
     );
   }
 
@@ -528,6 +651,14 @@ class OrderRow extends DataClass implements Insertable<OrderRow> {
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
       itemsLoaded: serializer.fromJson<bool>(json['itemsLoaded']),
+      syncStatus: $OrdersTable.$convertersyncStatus.fromJson(
+        serializer.fromJson<String>(json['syncStatus']),
+      ),
+      conflictReason: serializer.fromJson<String?>(json['conflictReason']),
+      conflictServerJson: serializer.fromJson<String?>(
+        json['conflictServerJson'],
+      ),
+      lastError: serializer.fromJson<String?>(json['lastError']),
     );
   }
   @override
@@ -551,6 +682,12 @@ class OrderRow extends DataClass implements Insertable<OrderRow> {
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
       'itemsLoaded': serializer.toJson<bool>(itemsLoaded),
+      'syncStatus': serializer.toJson<String>(
+        $OrdersTable.$convertersyncStatus.toJson(syncStatus),
+      ),
+      'conflictReason': serializer.toJson<String?>(conflictReason),
+      'conflictServerJson': serializer.toJson<String?>(conflictServerJson),
+      'lastError': serializer.toJson<String?>(lastError),
     };
   }
 
@@ -570,6 +707,10 @@ class OrderRow extends DataClass implements Insertable<OrderRow> {
     DateTime? createdAt,
     DateTime? updatedAt,
     bool? itemsLoaded,
+    SyncStatus? syncStatus,
+    Value<String?> conflictReason = const Value.absent(),
+    Value<String?> conflictServerJson = const Value.absent(),
+    Value<String?> lastError = const Value.absent(),
   }) => OrderRow(
     localId: localId ?? this.localId,
     serverUuid: serverUuid.present ? serverUuid.value : this.serverUuid,
@@ -588,6 +729,14 @@ class OrderRow extends DataClass implements Insertable<OrderRow> {
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
     itemsLoaded: itemsLoaded ?? this.itemsLoaded,
+    syncStatus: syncStatus ?? this.syncStatus,
+    conflictReason: conflictReason.present
+        ? conflictReason.value
+        : this.conflictReason,
+    conflictServerJson: conflictServerJson.present
+        ? conflictServerJson.value
+        : this.conflictServerJson,
+    lastError: lastError.present ? lastError.value : this.lastError,
   );
   OrderRow copyWithCompanion(OrdersCompanion data) {
     return OrderRow(
@@ -624,6 +773,16 @@ class OrderRow extends DataClass implements Insertable<OrderRow> {
       itemsLoaded: data.itemsLoaded.present
           ? data.itemsLoaded.value
           : this.itemsLoaded,
+      syncStatus: data.syncStatus.present
+          ? data.syncStatus.value
+          : this.syncStatus,
+      conflictReason: data.conflictReason.present
+          ? data.conflictReason.value
+          : this.conflictReason,
+      conflictServerJson: data.conflictServerJson.present
+          ? data.conflictServerJson.value
+          : this.conflictServerJson,
+      lastError: data.lastError.present ? data.lastError.value : this.lastError,
     );
   }
 
@@ -644,7 +803,11 @@ class OrderRow extends DataClass implements Insertable<OrderRow> {
           ..write('version: $version, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
-          ..write('itemsLoaded: $itemsLoaded')
+          ..write('itemsLoaded: $itemsLoaded, ')
+          ..write('syncStatus: $syncStatus, ')
+          ..write('conflictReason: $conflictReason, ')
+          ..write('conflictServerJson: $conflictServerJson, ')
+          ..write('lastError: $lastError')
           ..write(')'))
         .toString();
   }
@@ -666,6 +829,10 @@ class OrderRow extends DataClass implements Insertable<OrderRow> {
     createdAt,
     updatedAt,
     itemsLoaded,
+    syncStatus,
+    conflictReason,
+    conflictServerJson,
+    lastError,
   );
   @override
   bool operator ==(Object other) =>
@@ -685,7 +852,11 @@ class OrderRow extends DataClass implements Insertable<OrderRow> {
           other.version == this.version &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt &&
-          other.itemsLoaded == this.itemsLoaded);
+          other.itemsLoaded == this.itemsLoaded &&
+          other.syncStatus == this.syncStatus &&
+          other.conflictReason == this.conflictReason &&
+          other.conflictServerJson == this.conflictServerJson &&
+          other.lastError == this.lastError);
 }
 
 class OrdersCompanion extends UpdateCompanion<OrderRow> {
@@ -704,6 +875,10 @@ class OrdersCompanion extends UpdateCompanion<OrderRow> {
   final Value<DateTime> createdAt;
   final Value<DateTime> updatedAt;
   final Value<bool> itemsLoaded;
+  final Value<SyncStatus> syncStatus;
+  final Value<String?> conflictReason;
+  final Value<String?> conflictServerJson;
+  final Value<String?> lastError;
   final Value<int> rowid;
   const OrdersCompanion({
     this.localId = const Value.absent(),
@@ -721,6 +896,10 @@ class OrdersCompanion extends UpdateCompanion<OrderRow> {
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.itemsLoaded = const Value.absent(),
+    this.syncStatus = const Value.absent(),
+    this.conflictReason = const Value.absent(),
+    this.conflictServerJson = const Value.absent(),
+    this.lastError = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   OrdersCompanion.insert({
@@ -739,6 +918,10 @@ class OrdersCompanion extends UpdateCompanion<OrderRow> {
     required DateTime createdAt,
     required DateTime updatedAt,
     this.itemsLoaded = const Value.absent(),
+    this.syncStatus = const Value.absent(),
+    this.conflictReason = const Value.absent(),
+    this.conflictServerJson = const Value.absent(),
+    this.lastError = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : localId = Value(localId),
        ownerUserUuid = Value(ownerUserUuid),
@@ -764,6 +947,10 @@ class OrdersCompanion extends UpdateCompanion<OrderRow> {
     Expression<DateTime>? createdAt,
     Expression<DateTime>? updatedAt,
     Expression<bool>? itemsLoaded,
+    Expression<String>? syncStatus,
+    Expression<String>? conflictReason,
+    Expression<String>? conflictServerJson,
+    Expression<String>? lastError,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -782,6 +969,11 @@ class OrdersCompanion extends UpdateCompanion<OrderRow> {
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (itemsLoaded != null) 'items_loaded': itemsLoaded,
+      if (syncStatus != null) 'sync_status': syncStatus,
+      if (conflictReason != null) 'conflict_reason': conflictReason,
+      if (conflictServerJson != null)
+        'conflict_server_json': conflictServerJson,
+      if (lastError != null) 'last_error': lastError,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -802,6 +994,10 @@ class OrdersCompanion extends UpdateCompanion<OrderRow> {
     Value<DateTime>? createdAt,
     Value<DateTime>? updatedAt,
     Value<bool>? itemsLoaded,
+    Value<SyncStatus>? syncStatus,
+    Value<String?>? conflictReason,
+    Value<String?>? conflictServerJson,
+    Value<String?>? lastError,
     Value<int>? rowid,
   }) {
     return OrdersCompanion(
@@ -820,6 +1016,10 @@ class OrdersCompanion extends UpdateCompanion<OrderRow> {
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       itemsLoaded: itemsLoaded ?? this.itemsLoaded,
+      syncStatus: syncStatus ?? this.syncStatus,
+      conflictReason: conflictReason ?? this.conflictReason,
+      conflictServerJson: conflictServerJson ?? this.conflictServerJson,
+      lastError: lastError ?? this.lastError,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -874,6 +1074,20 @@ class OrdersCompanion extends UpdateCompanion<OrderRow> {
     if (itemsLoaded.present) {
       map['items_loaded'] = Variable<bool>(itemsLoaded.value);
     }
+    if (syncStatus.present) {
+      map['sync_status'] = Variable<String>(
+        $OrdersTable.$convertersyncStatus.toSql(syncStatus.value),
+      );
+    }
+    if (conflictReason.present) {
+      map['conflict_reason'] = Variable<String>(conflictReason.value);
+    }
+    if (conflictServerJson.present) {
+      map['conflict_server_json'] = Variable<String>(conflictServerJson.value);
+    }
+    if (lastError.present) {
+      map['last_error'] = Variable<String>(lastError.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -898,6 +1112,10 @@ class OrdersCompanion extends UpdateCompanion<OrderRow> {
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('itemsLoaded: $itemsLoaded, ')
+          ..write('syncStatus: $syncStatus, ')
+          ..write('conflictReason: $conflictReason, ')
+          ..write('conflictServerJson: $conflictServerJson, ')
+          ..write('lastError: $lastError, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -2339,6 +2557,578 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
   }
 }
 
+class $SyncQueueTable extends SyncQueue
+    with TableInfo<$SyncQueueTable, SyncQueueRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SyncQueueTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _orderLocalIdMeta = const VerificationMeta(
+    'orderLocalId',
+  );
+  @override
+  late final GeneratedColumn<String> orderLocalId = GeneratedColumn<String>(
+    'order_local_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES orders (local_id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _userUuidMeta = const VerificationMeta(
+    'userUuid',
+  );
+  @override
+  late final GeneratedColumn<String> userUuid = GeneratedColumn<String>(
+    'user_uuid',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  late final GeneratedColumnWithTypeConverter<SyncOperation, String> operation =
+      GeneratedColumn<String>(
+        'operation',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: true,
+      ).withConverter<SyncOperation>($SyncQueueTable.$converteroperation);
+  static const VerificationMeta _payloadJsonMeta = const VerificationMeta(
+    'payloadJson',
+  );
+  @override
+  late final GeneratedColumn<String> payloadJson = GeneratedColumn<String>(
+    'payload_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _attemptsMeta = const VerificationMeta(
+    'attempts',
+  );
+  @override
+  late final GeneratedColumn<int> attempts = GeneratedColumn<int>(
+    'attempts',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _nextAttemptAtMeta = const VerificationMeta(
+    'nextAttemptAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> nextAttemptAt =
+      GeneratedColumn<DateTime>(
+        'next_attempt_at',
+        aliasedName,
+        true,
+        type: DriftSqlType.dateTime,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _lastErrorMeta = const VerificationMeta(
+    'lastError',
+  );
+  @override
+  late final GeneratedColumn<String> lastError = GeneratedColumn<String>(
+    'last_error',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    orderLocalId,
+    userUuid,
+    operation,
+    payloadJson,
+    attempts,
+    nextAttemptAt,
+    lastError,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'sync_queue';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SyncQueueRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('order_local_id')) {
+      context.handle(
+        _orderLocalIdMeta,
+        orderLocalId.isAcceptableOrUnknown(
+          data['order_local_id']!,
+          _orderLocalIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_orderLocalIdMeta);
+    }
+    if (data.containsKey('user_uuid')) {
+      context.handle(
+        _userUuidMeta,
+        userUuid.isAcceptableOrUnknown(data['user_uuid']!, _userUuidMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_userUuidMeta);
+    }
+    if (data.containsKey('payload_json')) {
+      context.handle(
+        _payloadJsonMeta,
+        payloadJson.isAcceptableOrUnknown(
+          data['payload_json']!,
+          _payloadJsonMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_payloadJsonMeta);
+    }
+    if (data.containsKey('attempts')) {
+      context.handle(
+        _attemptsMeta,
+        attempts.isAcceptableOrUnknown(data['attempts']!, _attemptsMeta),
+      );
+    }
+    if (data.containsKey('next_attempt_at')) {
+      context.handle(
+        _nextAttemptAtMeta,
+        nextAttemptAt.isAcceptableOrUnknown(
+          data['next_attempt_at']!,
+          _nextAttemptAtMeta,
+        ),
+      );
+    }
+    if (data.containsKey('last_error')) {
+      context.handle(
+        _lastErrorMeta,
+        lastError.isAcceptableOrUnknown(data['last_error']!, _lastErrorMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  SyncQueueRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SyncQueueRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      orderLocalId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}order_local_id'],
+      )!,
+      userUuid: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}user_uuid'],
+      )!,
+      operation: $SyncQueueTable.$converteroperation.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}operation'],
+        )!,
+      ),
+      payloadJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}payload_json'],
+      )!,
+      attempts: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}attempts'],
+      )!,
+      nextAttemptAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}next_attempt_at'],
+      ),
+      lastError: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}last_error'],
+      ),
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $SyncQueueTable createAlias(String alias) {
+    return $SyncQueueTable(attachedDatabase, alias);
+  }
+
+  static TypeConverter<SyncOperation, String> $converteroperation =
+      const SyncOperationConverter();
+}
+
+class SyncQueueRow extends DataClass implements Insertable<SyncQueueRow> {
+  final int id;
+  final String orderLocalId;
+  final String userUuid;
+  final SyncOperation operation;
+  final String payloadJson;
+  final int attempts;
+  final DateTime? nextAttemptAt;
+  final String? lastError;
+  final DateTime createdAt;
+  const SyncQueueRow({
+    required this.id,
+    required this.orderLocalId,
+    required this.userUuid,
+    required this.operation,
+    required this.payloadJson,
+    required this.attempts,
+    this.nextAttemptAt,
+    this.lastError,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['order_local_id'] = Variable<String>(orderLocalId);
+    map['user_uuid'] = Variable<String>(userUuid);
+    {
+      map['operation'] = Variable<String>(
+        $SyncQueueTable.$converteroperation.toSql(operation),
+      );
+    }
+    map['payload_json'] = Variable<String>(payloadJson);
+    map['attempts'] = Variable<int>(attempts);
+    if (!nullToAbsent || nextAttemptAt != null) {
+      map['next_attempt_at'] = Variable<DateTime>(nextAttemptAt);
+    }
+    if (!nullToAbsent || lastError != null) {
+      map['last_error'] = Variable<String>(lastError);
+    }
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  SyncQueueCompanion toCompanion(bool nullToAbsent) {
+    return SyncQueueCompanion(
+      id: Value(id),
+      orderLocalId: Value(orderLocalId),
+      userUuid: Value(userUuid),
+      operation: Value(operation),
+      payloadJson: Value(payloadJson),
+      attempts: Value(attempts),
+      nextAttemptAt: nextAttemptAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(nextAttemptAt),
+      lastError: lastError == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastError),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory SyncQueueRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SyncQueueRow(
+      id: serializer.fromJson<int>(json['id']),
+      orderLocalId: serializer.fromJson<String>(json['orderLocalId']),
+      userUuid: serializer.fromJson<String>(json['userUuid']),
+      operation: serializer.fromJson<SyncOperation>(json['operation']),
+      payloadJson: serializer.fromJson<String>(json['payloadJson']),
+      attempts: serializer.fromJson<int>(json['attempts']),
+      nextAttemptAt: serializer.fromJson<DateTime?>(json['nextAttemptAt']),
+      lastError: serializer.fromJson<String?>(json['lastError']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'orderLocalId': serializer.toJson<String>(orderLocalId),
+      'userUuid': serializer.toJson<String>(userUuid),
+      'operation': serializer.toJson<SyncOperation>(operation),
+      'payloadJson': serializer.toJson<String>(payloadJson),
+      'attempts': serializer.toJson<int>(attempts),
+      'nextAttemptAt': serializer.toJson<DateTime?>(nextAttemptAt),
+      'lastError': serializer.toJson<String?>(lastError),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  SyncQueueRow copyWith({
+    int? id,
+    String? orderLocalId,
+    String? userUuid,
+    SyncOperation? operation,
+    String? payloadJson,
+    int? attempts,
+    Value<DateTime?> nextAttemptAt = const Value.absent(),
+    Value<String?> lastError = const Value.absent(),
+    DateTime? createdAt,
+  }) => SyncQueueRow(
+    id: id ?? this.id,
+    orderLocalId: orderLocalId ?? this.orderLocalId,
+    userUuid: userUuid ?? this.userUuid,
+    operation: operation ?? this.operation,
+    payloadJson: payloadJson ?? this.payloadJson,
+    attempts: attempts ?? this.attempts,
+    nextAttemptAt: nextAttemptAt.present
+        ? nextAttemptAt.value
+        : this.nextAttemptAt,
+    lastError: lastError.present ? lastError.value : this.lastError,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  SyncQueueRow copyWithCompanion(SyncQueueCompanion data) {
+    return SyncQueueRow(
+      id: data.id.present ? data.id.value : this.id,
+      orderLocalId: data.orderLocalId.present
+          ? data.orderLocalId.value
+          : this.orderLocalId,
+      userUuid: data.userUuid.present ? data.userUuid.value : this.userUuid,
+      operation: data.operation.present ? data.operation.value : this.operation,
+      payloadJson: data.payloadJson.present
+          ? data.payloadJson.value
+          : this.payloadJson,
+      attempts: data.attempts.present ? data.attempts.value : this.attempts,
+      nextAttemptAt: data.nextAttemptAt.present
+          ? data.nextAttemptAt.value
+          : this.nextAttemptAt,
+      lastError: data.lastError.present ? data.lastError.value : this.lastError,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SyncQueueRow(')
+          ..write('id: $id, ')
+          ..write('orderLocalId: $orderLocalId, ')
+          ..write('userUuid: $userUuid, ')
+          ..write('operation: $operation, ')
+          ..write('payloadJson: $payloadJson, ')
+          ..write('attempts: $attempts, ')
+          ..write('nextAttemptAt: $nextAttemptAt, ')
+          ..write('lastError: $lastError, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    orderLocalId,
+    userUuid,
+    operation,
+    payloadJson,
+    attempts,
+    nextAttemptAt,
+    lastError,
+    createdAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SyncQueueRow &&
+          other.id == this.id &&
+          other.orderLocalId == this.orderLocalId &&
+          other.userUuid == this.userUuid &&
+          other.operation == this.operation &&
+          other.payloadJson == this.payloadJson &&
+          other.attempts == this.attempts &&
+          other.nextAttemptAt == this.nextAttemptAt &&
+          other.lastError == this.lastError &&
+          other.createdAt == this.createdAt);
+}
+
+class SyncQueueCompanion extends UpdateCompanion<SyncQueueRow> {
+  final Value<int> id;
+  final Value<String> orderLocalId;
+  final Value<String> userUuid;
+  final Value<SyncOperation> operation;
+  final Value<String> payloadJson;
+  final Value<int> attempts;
+  final Value<DateTime?> nextAttemptAt;
+  final Value<String?> lastError;
+  final Value<DateTime> createdAt;
+  const SyncQueueCompanion({
+    this.id = const Value.absent(),
+    this.orderLocalId = const Value.absent(),
+    this.userUuid = const Value.absent(),
+    this.operation = const Value.absent(),
+    this.payloadJson = const Value.absent(),
+    this.attempts = const Value.absent(),
+    this.nextAttemptAt = const Value.absent(),
+    this.lastError = const Value.absent(),
+    this.createdAt = const Value.absent(),
+  });
+  SyncQueueCompanion.insert({
+    this.id = const Value.absent(),
+    required String orderLocalId,
+    required String userUuid,
+    required SyncOperation operation,
+    required String payloadJson,
+    this.attempts = const Value.absent(),
+    this.nextAttemptAt = const Value.absent(),
+    this.lastError = const Value.absent(),
+    required DateTime createdAt,
+  }) : orderLocalId = Value(orderLocalId),
+       userUuid = Value(userUuid),
+       operation = Value(operation),
+       payloadJson = Value(payloadJson),
+       createdAt = Value(createdAt);
+  static Insertable<SyncQueueRow> custom({
+    Expression<int>? id,
+    Expression<String>? orderLocalId,
+    Expression<String>? userUuid,
+    Expression<String>? operation,
+    Expression<String>? payloadJson,
+    Expression<int>? attempts,
+    Expression<DateTime>? nextAttemptAt,
+    Expression<String>? lastError,
+    Expression<DateTime>? createdAt,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (orderLocalId != null) 'order_local_id': orderLocalId,
+      if (userUuid != null) 'user_uuid': userUuid,
+      if (operation != null) 'operation': operation,
+      if (payloadJson != null) 'payload_json': payloadJson,
+      if (attempts != null) 'attempts': attempts,
+      if (nextAttemptAt != null) 'next_attempt_at': nextAttemptAt,
+      if (lastError != null) 'last_error': lastError,
+      if (createdAt != null) 'created_at': createdAt,
+    });
+  }
+
+  SyncQueueCompanion copyWith({
+    Value<int>? id,
+    Value<String>? orderLocalId,
+    Value<String>? userUuid,
+    Value<SyncOperation>? operation,
+    Value<String>? payloadJson,
+    Value<int>? attempts,
+    Value<DateTime?>? nextAttemptAt,
+    Value<String?>? lastError,
+    Value<DateTime>? createdAt,
+  }) {
+    return SyncQueueCompanion(
+      id: id ?? this.id,
+      orderLocalId: orderLocalId ?? this.orderLocalId,
+      userUuid: userUuid ?? this.userUuid,
+      operation: operation ?? this.operation,
+      payloadJson: payloadJson ?? this.payloadJson,
+      attempts: attempts ?? this.attempts,
+      nextAttemptAt: nextAttemptAt ?? this.nextAttemptAt,
+      lastError: lastError ?? this.lastError,
+      createdAt: createdAt ?? this.createdAt,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (orderLocalId.present) {
+      map['order_local_id'] = Variable<String>(orderLocalId.value);
+    }
+    if (userUuid.present) {
+      map['user_uuid'] = Variable<String>(userUuid.value);
+    }
+    if (operation.present) {
+      map['operation'] = Variable<String>(
+        $SyncQueueTable.$converteroperation.toSql(operation.value),
+      );
+    }
+    if (payloadJson.present) {
+      map['payload_json'] = Variable<String>(payloadJson.value);
+    }
+    if (attempts.present) {
+      map['attempts'] = Variable<int>(attempts.value);
+    }
+    if (nextAttemptAt.present) {
+      map['next_attempt_at'] = Variable<DateTime>(nextAttemptAt.value);
+    }
+    if (lastError.present) {
+      map['last_error'] = Variable<String>(lastError.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SyncQueueCompanion(')
+          ..write('id: $id, ')
+          ..write('orderLocalId: $orderLocalId, ')
+          ..write('userUuid: $userUuid, ')
+          ..write('operation: $operation, ')
+          ..write('payloadJson: $payloadJson, ')
+          ..write('attempts: $attempts, ')
+          ..write('nextAttemptAt: $nextAttemptAt, ')
+          ..write('lastError: $lastError, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -2346,6 +3136,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $OrderItemsTable orderItems = $OrderItemsTable(this);
   late final $CustomersTable customers = $CustomersTable(this);
   late final $ProductsTable products = $ProductsTable(this);
+  late final $SyncQueueTable syncQueue = $SyncQueueTable(this);
   late final Index ordersOwnerCreatedIdx = Index(
     'orders_owner_created_idx',
     'CREATE INDEX orders_owner_created_idx ON orders (owner_user_uuid, created_at)',
@@ -2353,6 +3144,10 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final Index orderItemsOrderIdx = Index(
     'order_items_order_idx',
     'CREATE INDEX order_items_order_idx ON order_items (order_local_id)',
+  );
+  late final Index syncQueueUserCreatedIdx = Index(
+    'sync_queue_user_created_idx',
+    'CREATE INDEX sync_queue_user_created_idx ON sync_queue (user_uuid, created_at)',
   );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
@@ -2363,8 +3158,10 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     orderItems,
     customers,
     products,
+    syncQueue,
     ordersOwnerCreatedIdx,
     orderItemsOrderIdx,
+    syncQueueUserCreatedIdx,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -2374,6 +3171,13 @@ abstract class _$AppDatabase extends GeneratedDatabase {
         limitUpdateKind: UpdateKind.delete,
       ),
       result: [TableUpdate('order_items', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'orders',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('sync_queue', kind: UpdateKind.delete)],
     ),
   ]);
   @override
@@ -2397,6 +3201,10 @@ typedef $$OrdersTableCreateCompanionBuilder = OrdersCompanion Function({
   required DateTime createdAt,
   required DateTime updatedAt,
   Value<bool> itemsLoaded,
+  Value<SyncStatus> syncStatus,
+  Value<String?> conflictReason,
+  Value<String?> conflictServerJson,
+  Value<String?> lastError,
   Value<int> rowid,
 });
 typedef $$OrdersTableUpdateCompanionBuilder = OrdersCompanion Function({
@@ -2415,6 +3223,10 @@ typedef $$OrdersTableUpdateCompanionBuilder = OrdersCompanion Function({
   Value<DateTime> createdAt,
   Value<DateTime> updatedAt,
   Value<bool> itemsLoaded,
+  Value<SyncStatus> syncStatus,
+  Value<String?> conflictReason,
+  Value<String?> conflictServerJson,
+  Value<String?> lastError,
   Value<int> rowid,
 });
 
@@ -2435,6 +3247,24 @@ final class $$OrdersTableReferences
     );
 
     final cache = $_typedResult.readTableOrNull(_orderItemsRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
+  static MultiTypedResultKey<$SyncQueueTable, List<SyncQueueRow>>
+  _syncQueueRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.syncQueue,
+    aliasName: 'orders__local_id__sync_queue__order_local_id',
+  );
+
+  $$SyncQueueTableProcessedTableManager get syncQueueRefs {
+    final manager = $$SyncQueueTableTableManager($_db, $_db.syncQueue).filter(
+      (f) =>
+          f.orderLocalId.localId.sqlEquals($_itemColumn<String>('local_id')!),
+    );
+
+    final cache = $_typedResult.readTableOrNull(_syncQueueRefsTable($_db));
     return ProcessedTableManager(
       manager.$state.copyWith(prefetchedData: cache),
     );
@@ -2526,6 +3356,27 @@ class $$OrdersTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnWithTypeConverterFilters<SyncStatus, SyncStatus, String>
+  get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => ColumnWithTypeConverterFilters(column),
+  );
+
+  ColumnFilters<String> get conflictReason => $composableBuilder(
+    column: $table.conflictReason,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get conflictServerJson => $composableBuilder(
+    column: $table.conflictServerJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get lastError => $composableBuilder(
+    column: $table.lastError,
+    builder: (column) => ColumnFilters(column),
+  );
+
   Expression<bool> orderItemsRefs(
     Expression<bool> Function($$OrderItemsTableFilterComposer f) f,
   ) {
@@ -2542,6 +3393,31 @@ class $$OrdersTableFilterComposer
           }) => $$OrderItemsTableFilterComposer(
             $db: $db,
             $table: $db.orderItems,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> syncQueueRefs(
+    Expression<bool> Function($$SyncQueueTableFilterComposer f) f,
+  ) {
+    final $$SyncQueueTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.localId,
+      referencedTable: $db.syncQueue,
+      getReferencedColumn: (t) => t.orderLocalId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SyncQueueTableFilterComposer(
+            $db: $db,
+            $table: $db.syncQueue,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -2635,6 +3511,26 @@ class $$OrdersTableOrderingComposer
     column: $table.itemsLoaded,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get syncStatus => $composableBuilder(
+    column: $table.syncStatus,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get conflictReason => $composableBuilder(
+    column: $table.conflictReason,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get conflictServerJson => $composableBuilder(
+    column: $table.conflictServerJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get lastError => $composableBuilder(
+    column: $table.lastError,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$OrdersTableAnnotationComposer
@@ -2709,6 +3605,25 @@ class $$OrdersTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumnWithTypeConverter<SyncStatus, String> get syncStatus =>
+      $composableBuilder(
+        column: $table.syncStatus,
+        builder: (column) => column,
+      );
+
+  GeneratedColumn<String> get conflictReason => $composableBuilder(
+    column: $table.conflictReason,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get conflictServerJson => $composableBuilder(
+    column: $table.conflictServerJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get lastError =>
+      $composableBuilder(column: $table.lastError, builder: (column) => column);
+
   Expression<T> orderItemsRefs<T extends Object>(
     Expression<T> Function($$OrderItemsTableAnnotationComposer a) f,
   ) {
@@ -2733,6 +3648,31 @@ class $$OrdersTableAnnotationComposer
     );
     return f(composer);
   }
+
+  Expression<T> syncQueueRefs<T extends Object>(
+    Expression<T> Function($$SyncQueueTableAnnotationComposer a) f,
+  ) {
+    final $$SyncQueueTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.localId,
+      referencedTable: $db.syncQueue,
+      getReferencedColumn: (t) => t.orderLocalId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SyncQueueTableAnnotationComposer(
+            $db: $db,
+            $table: $db.syncQueue,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 }
 
 class $$OrdersTableTableManager
@@ -2748,7 +3688,7 @@ class $$OrdersTableTableManager
           $$OrdersTableUpdateCompanionBuilder,
           (OrderRow, $$OrdersTableReferences),
           OrderRow,
-          PrefetchHooks Function({bool orderItemsRefs})
+          PrefetchHooks Function({bool orderItemsRefs, bool syncQueueRefs})
         > {
   $$OrdersTableTableManager(_$AppDatabase db, $OrdersTable table)
     : super(
@@ -2778,6 +3718,10 @@ class $$OrdersTableTableManager
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<bool> itemsLoaded = const Value.absent(),
+                Value<SyncStatus> syncStatus = const Value.absent(),
+                Value<String?> conflictReason = const Value.absent(),
+                Value<String?> conflictServerJson = const Value.absent(),
+                Value<String?> lastError = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => OrdersCompanion(
                 localId: localId,
@@ -2795,6 +3739,10 @@ class $$OrdersTableTableManager
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 itemsLoaded: itemsLoaded,
+                syncStatus: syncStatus,
+                conflictReason: conflictReason,
+                conflictServerJson: conflictServerJson,
+                lastError: lastError,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -2814,6 +3762,10 @@ class $$OrdersTableTableManager
                 required DateTime createdAt,
                 required DateTime updatedAt,
                 Value<bool> itemsLoaded = const Value.absent(),
+                Value<SyncStatus> syncStatus = const Value.absent(),
+                Value<String?> conflictReason = const Value.absent(),
+                Value<String?> conflictServerJson = const Value.absent(),
+                Value<String?> lastError = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => OrdersCompanion.insert(
                 localId: localId,
@@ -2831,6 +3783,10 @@ class $$OrdersTableTableManager
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 itemsLoaded: itemsLoaded,
+                syncStatus: syncStatus,
+                conflictReason: conflictReason,
+                conflictServerJson: conflictServerJson,
+                lastError: lastError,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -2841,33 +3797,61 @@ class $$OrdersTableTableManager
                 ),
               )
               .toList(),
-          prefetchHooksCallback: ({orderItemsRefs = false}) {
-            return PrefetchHooks(
-              db: db,
-              explicitlyWatchedTables: [if (orderItemsRefs) db.orderItems],
-              addJoins: null,
-              getPrefetchedDataCallback: (items) async {
-                return [
-                  if (orderItemsRefs)
-                    await $_getPrefetchedDataByColumns<
-                      OrderRow,
-                      $OrdersTable,
-                      OrderItemRow,
-                      $OrderItemsTable
-                    >(
-                      currentTable: table,
-                      referencedTable: $$OrdersTableReferences
-                          ._orderItemsRefsTable(db),
-                      managerFromTypedResult: (p0) =>
-                          $$OrdersTableReferences(db, table, p0).orderItemsRefs,
-                      currentColumn: 'local_id',
-                      referencedColumn: 'order_local_id',
-                      typedResults: items,
-                    ),
-                ];
+          prefetchHooksCallback:
+              ({orderItemsRefs = false, syncQueueRefs = false}) {
+                return PrefetchHooks(
+                  db: db,
+                  explicitlyWatchedTables: [
+                    if (orderItemsRefs) db.orderItems,
+                    if (syncQueueRefs) db.syncQueue,
+                  ],
+                  addJoins: null,
+                  getPrefetchedDataCallback: (items) async {
+                    return [
+                      if (orderItemsRefs)
+                        await $_getPrefetchedDataByColumns<
+                          OrderRow,
+                          $OrdersTable,
+                          OrderItemRow,
+                          $OrderItemsTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$OrdersTableReferences
+                              ._orderItemsRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$OrdersTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).orderItemsRefs,
+                          currentColumn: 'local_id',
+                          referencedColumn: 'order_local_id',
+                          typedResults: items,
+                        ),
+                      if (syncQueueRefs)
+                        await $_getPrefetchedDataByColumns<
+                          OrderRow,
+                          $OrdersTable,
+                          SyncQueueRow,
+                          $SyncQueueTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$OrdersTableReferences
+                              ._syncQueueRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$OrdersTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).syncQueueRefs,
+                          currentColumn: 'local_id',
+                          referencedColumn: 'order_local_id',
+                          typedResults: items,
+                        ),
+                    ];
+                  },
+                );
               },
-            );
-          },
         ),
       );
 }
@@ -2884,7 +3868,7 @@ typedef $$OrdersTableProcessedTableManager =
       $$OrdersTableUpdateCompanionBuilder,
       (OrderRow, $$OrdersTableReferences),
       OrderRow,
-      PrefetchHooks Function({bool orderItemsRefs})
+      PrefetchHooks Function({bool orderItemsRefs, bool syncQueueRefs})
     >;
 typedef $$OrderItemsTableCreateCompanionBuilder = OrderItemsCompanion Function({
   Value<int> id,
@@ -3747,6 +4731,394 @@ typedef $$ProductsTableProcessedTableManager =
       ProductRow,
       PrefetchHooks Function()
     >;
+typedef $$SyncQueueTableCreateCompanionBuilder = SyncQueueCompanion Function({
+  Value<int> id,
+  required String orderLocalId,
+  required String userUuid,
+  required SyncOperation operation,
+  required String payloadJson,
+  Value<int> attempts,
+  Value<DateTime?> nextAttemptAt,
+  Value<String?> lastError,
+  required DateTime createdAt,
+});
+typedef $$SyncQueueTableUpdateCompanionBuilder = SyncQueueCompanion Function({
+  Value<int> id,
+  Value<String> orderLocalId,
+  Value<String> userUuid,
+  Value<SyncOperation> operation,
+  Value<String> payloadJson,
+  Value<int> attempts,
+  Value<DateTime?> nextAttemptAt,
+  Value<String?> lastError,
+  Value<DateTime> createdAt,
+});
+
+final class $$SyncQueueTableReferences
+    extends BaseReferences<_$AppDatabase, $SyncQueueTable, SyncQueueRow> {
+  $$SyncQueueTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $OrdersTable _orderLocalIdTable(_$AppDatabase db) =>
+      db.orders.createAlias('sync_queue__order_local_id__orders__local_id');
+
+  $$OrdersTableProcessedTableManager get orderLocalId {
+    final $_column = $_itemColumn<String>('order_local_id')!;
+
+    final manager = $$OrdersTableTableManager(
+      $_db,
+      $_db.orders,
+    ).filter((f) => f.localId.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_orderLocalIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$SyncQueueTableFilterComposer
+    extends Composer<_$AppDatabase, $SyncQueueTable> {
+  $$SyncQueueTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get userUuid => $composableBuilder(
+    column: $table.userUuid,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<SyncOperation, SyncOperation, String>
+  get operation => $composableBuilder(
+    column: $table.operation,
+    builder: (column) => ColumnWithTypeConverterFilters(column),
+  );
+
+  ColumnFilters<String> get payloadJson => $composableBuilder(
+    column: $table.payloadJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get attempts => $composableBuilder(
+    column: $table.attempts,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get nextAttemptAt => $composableBuilder(
+    column: $table.nextAttemptAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get lastError => $composableBuilder(
+    column: $table.lastError,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$OrdersTableFilterComposer get orderLocalId {
+    final $$OrdersTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.orderLocalId,
+      referencedTable: $db.orders,
+      getReferencedColumn: (t) => t.localId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$OrdersTableFilterComposer(
+            $db: $db,
+            $table: $db.orders,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$SyncQueueTableOrderingComposer
+    extends Composer<_$AppDatabase, $SyncQueueTable> {
+  $$SyncQueueTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get userUuid => $composableBuilder(
+    column: $table.userUuid,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get operation => $composableBuilder(
+    column: $table.operation,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get payloadJson => $composableBuilder(
+    column: $table.payloadJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get attempts => $composableBuilder(
+    column: $table.attempts,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get nextAttemptAt => $composableBuilder(
+    column: $table.nextAttemptAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get lastError => $composableBuilder(
+    column: $table.lastError,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$OrdersTableOrderingComposer get orderLocalId {
+    final $$OrdersTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.orderLocalId,
+      referencedTable: $db.orders,
+      getReferencedColumn: (t) => t.localId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$OrdersTableOrderingComposer(
+            $db: $db,
+            $table: $db.orders,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$SyncQueueTableAnnotationComposer
+    extends Composer<_$AppDatabase, $SyncQueueTable> {
+  $$SyncQueueTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get userUuid =>
+      $composableBuilder(column: $table.userUuid, builder: (column) => column);
+
+  GeneratedColumnWithTypeConverter<SyncOperation, String> get operation =>
+      $composableBuilder(column: $table.operation, builder: (column) => column);
+
+  GeneratedColumn<String> get payloadJson => $composableBuilder(
+    column: $table.payloadJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get attempts =>
+      $composableBuilder(column: $table.attempts, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get nextAttemptAt => $composableBuilder(
+    column: $table.nextAttemptAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get lastError =>
+      $composableBuilder(column: $table.lastError, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  $$OrdersTableAnnotationComposer get orderLocalId {
+    final $$OrdersTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.orderLocalId,
+      referencedTable: $db.orders,
+      getReferencedColumn: (t) => t.localId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$OrdersTableAnnotationComposer(
+            $db: $db,
+            $table: $db.orders,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$SyncQueueTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SyncQueueTable,
+          SyncQueueRow,
+          $$SyncQueueTableFilterComposer,
+          $$SyncQueueTableOrderingComposer,
+          $$SyncQueueTableAnnotationComposer,
+          $$SyncQueueTableCreateCompanionBuilder,
+          $$SyncQueueTableUpdateCompanionBuilder,
+          (SyncQueueRow, $$SyncQueueTableReferences),
+          SyncQueueRow,
+          PrefetchHooks Function({bool orderLocalId})
+        > {
+  $$SyncQueueTableTableManager(_$AppDatabase db, $SyncQueueTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SyncQueueTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$SyncQueueTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$SyncQueueTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> orderLocalId = const Value.absent(),
+                Value<String> userUuid = const Value.absent(),
+                Value<SyncOperation> operation = const Value.absent(),
+                Value<String> payloadJson = const Value.absent(),
+                Value<int> attempts = const Value.absent(),
+                Value<DateTime?> nextAttemptAt = const Value.absent(),
+                Value<String?> lastError = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+              }) => SyncQueueCompanion(
+                id: id,
+                orderLocalId: orderLocalId,
+                userUuid: userUuid,
+                operation: operation,
+                payloadJson: payloadJson,
+                attempts: attempts,
+                nextAttemptAt: nextAttemptAt,
+                lastError: lastError,
+                createdAt: createdAt,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String orderLocalId,
+                required String userUuid,
+                required SyncOperation operation,
+                required String payloadJson,
+                Value<int> attempts = const Value.absent(),
+                Value<DateTime?> nextAttemptAt = const Value.absent(),
+                Value<String?> lastError = const Value.absent(),
+                required DateTime createdAt,
+              }) => SyncQueueCompanion.insert(
+                id: id,
+                orderLocalId: orderLocalId,
+                userUuid: userUuid,
+                operation: operation,
+                payloadJson: payloadJson,
+                attempts: attempts,
+                nextAttemptAt: nextAttemptAt,
+                lastError: lastError,
+                createdAt: createdAt,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$SyncQueueTable, SyncQueueRow>(table),
+                  $$SyncQueueTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({orderLocalId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (orderLocalId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.orderLocalId,
+                        referencedTable: $$SyncQueueTableReferences
+                            ._orderLocalIdTable(db),
+                        referencedColumn: $$SyncQueueTableReferences
+                            ._orderLocalIdTable(db)
+                            .localId,
+                      ) as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$SyncQueueTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SyncQueueTable,
+      SyncQueueRow,
+      $$SyncQueueTableFilterComposer,
+      $$SyncQueueTableOrderingComposer,
+      $$SyncQueueTableAnnotationComposer,
+      $$SyncQueueTableCreateCompanionBuilder,
+      $$SyncQueueTableUpdateCompanionBuilder,
+      (SyncQueueRow, $$SyncQueueTableReferences),
+      SyncQueueRow,
+      PrefetchHooks Function({bool orderLocalId})
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -3759,4 +5131,6 @@ class $AppDatabaseManager {
       $$CustomersTableTableManager(_db, _db.customers);
   $$ProductsTableTableManager get products =>
       $$ProductsTableTableManager(_db, _db.products);
+  $$SyncQueueTableTableManager get syncQueue =>
+      $$SyncQueueTableTableManager(_db, _db.syncQueue);
 }

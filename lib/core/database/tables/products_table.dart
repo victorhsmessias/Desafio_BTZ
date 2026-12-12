@@ -1,6 +1,5 @@
 import 'package:drift/drift.dart';
 
-/// Cache do catálogo de produtos (preço em centavos).
 @DataClassName('ProductRow')
 class Products extends Table {
   TextColumn get uuid => text()();

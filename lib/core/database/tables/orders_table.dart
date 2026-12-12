@@ -1,23 +1,13 @@
 import 'package:drift/drift.dart';
 
 import '../../../features/orders/domain/order_status.dart';
+import '../../sync/sync_status.dart';
 
-/// Pedidos (cache da API e, a partir da v2, pedidos criados offline).
+/// Nunca usar `InsertMode.insertOrReplace` aqui: o REPLACE apaga a linha antes
+/// de regravar e a FK em cascata leva os itens e a fila do pedido.
 ///
-/// `local_id` é o uuid do app; `server_uuid` e `version` só existem depois
-/// de sincronizar. Dinheiro em centavos.
-///
-/// O cache é separado por usuário (`owner_user_uuid` é quem está logado, não
-/// o vendedor do pedido): o admin e o vendedor podem ter, no mesmo aparelho,
-/// uma linha cada para o mesmo pedido do servidor. Por isso o `server_uuid`
-/// é único por dono, não no banco inteiro.
-///
-/// Regras para quem grava aqui:
-/// - Upsert com `insertOnConflictUpdate` / `DoUpdate`, nunca
-///   `InsertMode.insertOrReplace`: o REPLACE apaga a linha antes de regravar e
-///   a FK em cascata levaria os itens de `order_items` junto.
-/// - Datas sempre em UTC (`.toUtc()`) antes de gravar: em modo texto o drift
-///   guarda o fuso, e misturar local com UTC quebra a ordenação por data.
+/// Datas sempre em UTC: em modo texto o drift guarda o fuso, e misturar local
+/// com UTC quebra a ordenação.
 @DataClassName('OrderRow')
 @TableIndex(
   name: 'orders_owner_created_idx',
@@ -39,6 +29,14 @@ class Orders extends Table {
   DateTimeColumn get createdAt => dateTime()();
   DateTimeColumn get updatedAt => dateTime()();
   BoolColumn get itemsLoaded => boolean().withDefault(const Constant(false))();
+
+  TextColumn get syncStatus =>
+      textEnum<SyncStatus>().withDefault(Constant(SyncStatus.synced.name))();
+
+  TextColumn get conflictReason => text().nullable()();
+  TextColumn get conflictServerJson => text().nullable()();
+
+  TextColumn get lastError => text().nullable()();
 
   @override
   Set<Column<Object>> get primaryKey => {localId};
