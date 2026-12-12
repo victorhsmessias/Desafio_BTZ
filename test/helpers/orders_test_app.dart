@@ -18,8 +18,6 @@ import 'package:pedidos_em_campo/features/catalog/data/catalog_api.dart';
 import 'package:pedidos_em_campo/features/catalog/domain/customer.dart';
 import 'package:pedidos_em_campo/features/catalog/domain/product.dart';
 import 'package:pedidos_em_campo/features/orders/data/orders_api.dart';
-import 'package:pedidos_em_campo/features/orders/presentation/order_detail_page.dart';
-import 'package:pedidos_em_campo/features/orders/presentation/orders_page.dart';
 
 import 'order_fixtures.dart';
 
@@ -74,17 +72,7 @@ Future<GoRouter> pumpOrdersApp(
 
   final router = GoRouter(
     initialLocation: initialLocation,
-    routes: [
-      GoRoute(
-        path: AppRoutes.home,
-        builder: (context, state) => const OrdersPage(),
-      ),
-      GoRoute(
-        path: AppRoutes.orderDetail,
-        builder: (context, state) =>
-            OrderDetailPage(localId: state.pathParameters['localId']!),
-      ),
-    ],
+    routes: orderRoutes(),
   );
 
   await tester.pumpWidget(

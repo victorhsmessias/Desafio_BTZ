@@ -5,6 +5,7 @@ import '../../../core/database/app_database.dart';
 import '../../../core/database/database_provider.dart';
 import '../../../core/network/api_envelope.dart';
 import '../../../core/utils/clock.dart';
+import '../../../core/utils/text_search.dart';
 import '../domain/customer.dart';
 import '../domain/product.dart';
 import 'catalog_api.dart';
@@ -30,6 +31,96 @@ class CatalogRepository {
   static const maxAge = Duration(hours: 6);
 
   Future<void>? _running;
+
+  // ---------------------------------------------------------------------------
+  // Leitura (SQLite)
+
+  /// Clientes em cache por nome, filtrados por [query] (nome sem acentos nem
+  /// maiúsculas, ou CNPJ com ou sem máscara).
+  Stream<List<Customer>> watchCustomers({String query = ''}) {
+    final matches = TextSearch.nameOrDocument(query);
+    return _db
+        .select(_db.customers)
+        .watch()
+        .map(
+          (rows) => _byName([
+            for (final row in rows)
+              if (matches(row.name, row.document)) _toCustomer(row),
+          ], (c) => c.name),
+        );
+  }
+
+  /// Produtos em cache por nome, filtrados por [query] (nome ou SKU). Com
+  /// [activeOnly], só os que podem entrar em pedidos.
+  Stream<List<Product>> watchProducts({
+    String query = '',
+    bool activeOnly = false,
+  }) {
+    final matches = TextSearch.anyField(query);
+    final select = _db.select(_db.products);
+    if (activeOnly) select.where((p) => p.active.equals(true));
+    return select.watch().map(
+      (rows) => _byName([
+        for (final row in rows)
+          if (matches([row.name, row.sku])) _toProduct(row),
+      ], (p) => p.name),
+    );
+  }
+
+  /// Ordena por nome como em pt-BR, sem diferenciar acentos nem maiúsculas.
+  /// O `ORDER BY` do SQLite é binário ("Arroz" antes de "Açúcar").
+  static List<T> _byName<T>(List<T> items, String Function(T) name) {
+    final keyed = [
+      for (final item in items) (TextSearch.fold(name(item)), item),
+    ]..sort((a, b) => a.$1.compareTo(b.$1));
+    return [for (final (_, item) in keyed) item];
+  }
+
+  /// Cliente em cache, ou `null`.
+  Future<Customer?> getCustomer(String uuid) async {
+    final row = await (_db.select(
+      _db.customers,
+    )..where((c) => c.uuid.equals(uuid))).getSingleOrNull();
+    return row == null ? null : _toCustomer(row);
+  }
+
+  /// Produtos em cache por uuid (os que não estão no cache ficam de fora).
+  Future<Map<String, Product>> productsByUuid(Iterable<String> uuids) async {
+    final set = uuids.toSet();
+    if (set.isEmpty) return const {};
+    final rows = await (_db.select(
+      _db.products,
+    )..where((p) => p.uuid.isIn(set))).get();
+    return {for (final row in rows) row.uuid: _toProduct(row)};
+  }
+
+  /// `true` se o catálogo de produtos já foi baixado (há algum em cache).
+  Future<bool> hasProducts() async {
+    final count = _db.products.uuid.count();
+    final query = _db.selectOnly(_db.products)..addColumns([count]);
+    return (await query.map((row) => row.read(count)).getSingle() ?? 0) > 0;
+  }
+
+  static Customer _toCustomer(CustomerRow r) => Customer(
+    uuid: r.uuid,
+    name: r.name,
+    document: r.document,
+    city: r.city,
+    state: r.state,
+    phone: r.phone,
+  );
+
+  static Product _toProduct(ProductRow r) => Product(
+    uuid: r.uuid,
+    sku: r.sku,
+    name: r.name,
+    unit: ProductUnit.fromApi(r.unit),
+    priceCents: r.priceCents,
+    active: r.active,
+  );
+
+  // ---------------------------------------------------------------------------
+  // Atualização (API → SQLite)
 
   /// Baixa clientes e produtos. Chamadas simultâneas reaproveitam a mesma.
   ///

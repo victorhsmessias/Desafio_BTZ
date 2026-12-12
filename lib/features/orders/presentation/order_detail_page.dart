@@ -10,11 +10,14 @@ import '../../../app/theme/app_typography.dart';
 import '../../../app/widgets/minute_ticker.dart';
 import '../../../app/widgets/notice_banner.dart';
 import '../../../core/utils/formatters.dart';
+import '../../auth/presentation/session_notifier.dart';
 import '../domain/order.dart';
 import '../domain/order_detail.dart';
 import '../domain/order_failures.dart';
 import '../domain/order_item.dart';
+import 'order_actions_notifier.dart';
 import 'order_detail_notifier.dart';
+import 'order_error_messages.dart';
 import 'widgets/list_state_view.dart';
 import 'widgets/orders_skeleton.dart';
 import 'widgets/status_chip.dart';
@@ -30,6 +33,17 @@ class OrderDetailPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final detail = ref.watch(orderDetailProvider(localId));
     final fetch = ref.watch(orderDetailFetchProvider(localId));
+    final actions = ref.watch(orderActionsProvider(localId));
+    final user = ref.watch(currentUserProvider);
+
+    // Falha de enviar, faturar ou excluir: o repositório já gravou o estado
+    // atual do servidor no banco (409/403); aqui só avisa.
+    ref.listen(orderActionsProvider(localId), (previous, next) {
+      if (!next.hasError || next.isLoading) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(orderErrorMessage(next.error!))));
+    });
 
     // Com os itens em cache, a falha da rede não impede a tela: só avisa.
     ref.listen(detailRefreshFailedProvider(localId), (previous, next) {
@@ -47,6 +61,9 @@ class OrderDetailPage extends ConsumerWidget {
     });
 
     final order = detail.value;
+    final permissions = order == null || user == null
+        ? null
+        : OrderPermissions.of(order.order, user);
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 0,
@@ -54,6 +71,27 @@ class OrderDetailPage extends ConsumerWidget {
           builder: (context, now) =>
               _AppBarTitle(order: order?.order, now: now),
         ),
+        actions: [
+          if (permissions?.canDelete ?? false)
+            PopupMenuButton<OrderAction>(
+              tooltip: 'Mais opções',
+              enabled: !actions.isLoading,
+              onSelected: (_) => _delete(context, ref),
+              itemBuilder: (context) => [
+                PopupMenuItem(
+                  value: OrderAction.delete,
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(
+                      Icons.delete_outline,
+                      color: context.palette.noticeError.foreground,
+                    ),
+                    title: const Text('Excluir pedido'),
+                  ),
+                ),
+              ],
+            ),
+        ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(1),
           child: Divider(color: context.palette.border),
@@ -77,6 +115,8 @@ class OrderDetailPage extends ConsumerWidget {
           ),
         ),
         AsyncValue(isLoading: true) => const _LoadingBody(),
+        // Acabou de excluir: a tela está saindo.
+        _ when actions.value == OrderAction.delete => const _LoadingBody(),
         // Não está no aparelho: espera a busca; se ela também não achar,
         // o pedido foi excluído.
         _ when fetch.isLoading => const _LoadingBody(),
@@ -84,7 +124,9 @@ class OrderDetailPage extends ConsumerWidget {
           icon: Icons.search_off_rounded,
           tone: context.palette.statusSent,
           title: 'Pedido não encontrado',
-          message: fetch.error is OrderNotFoundException
+          message:
+              fetch.error is OrderNotFoundException ||
+                  actions.error is OrderNotFoundException
               ? 'Ele pode ter sido excluído no servidor.'
               : 'Ele não está salvo no aparelho. Confira a conexão e tente '
                     'de novo.',
@@ -97,8 +139,98 @@ class OrderDetailPage extends ConsumerWidget {
       },
       bottomNavigationBar: order == null
           ? null
-          : _TotalBar(totalCents: order.order.totalCents),
+          : _ActionBar(
+              order: order.order,
+              permissions: permissions,
+              busy: actions.isLoading,
+              onEdit: () =>
+                  context.push(AppRoutes.editOrderPath(order.order.localId)),
+              onSend: () => _send(context, ref),
+              onInvoice: () => _invoice(context, ref),
+            ),
     );
+  }
+
+  Future<void> _send(BuildContext context, WidgetRef ref) async {
+    final confirmed = await _confirm(
+      context,
+      title: 'Enviar pedido?',
+      message:
+          'Depois de enviado, o pedido não pode mais ser editado nem '
+          'excluído.',
+      action: 'Enviar',
+    );
+    if (!confirmed || !context.mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final ok = await ref.read(orderActionsProvider(localId).notifier).send();
+    if (ok) _notify(messenger, 'Pedido enviado.');
+  }
+
+  Future<void> _invoice(BuildContext context, WidgetRef ref) async {
+    final confirmed = await _confirm(
+      context,
+      title: 'Faturar pedido?',
+      message: 'O pedido passa para faturado e não pode mais ser alterado.',
+      action: 'Faturar',
+    );
+    if (!confirmed || !context.mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final ok = await ref.read(orderActionsProvider(localId).notifier).invoice();
+    if (ok) _notify(messenger, 'Pedido faturado.');
+  }
+
+  Future<void> _delete(BuildContext context, WidgetRef ref) async {
+    final confirmed = await _confirm(
+      context,
+      title: 'Excluir rascunho?',
+      message: 'O pedido será excluído e não poderá ser recuperado.',
+      action: 'Excluir',
+      destructive: true,
+    );
+    if (!confirmed || !context.mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final ok = await ref.read(orderActionsProvider(localId).notifier).delete();
+    if (!ok || !context.mounted) return;
+    _notify(messenger, 'Pedido excluído.');
+    context.canPop() ? context.pop() : context.go(AppRoutes.home);
+  }
+
+  static void _notify(ScaffoldMessengerState messenger, String message) {
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  static Future<bool> _confirm(
+    BuildContext context, {
+    required String title,
+    required String message,
+    required String action,
+    bool destructive = false,
+  }) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            style: destructive
+                ? TextButton.styleFrom(
+                    foregroundColor: context.palette.noticeError.foreground,
+                  )
+                : null,
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(action),
+          ),
+        ],
+      ),
+    );
+    return confirmed ?? false;
   }
 }
 
@@ -427,16 +559,44 @@ class _NotesCard extends StatelessWidget {
   }
 }
 
-class _TotalBar extends StatelessWidget {
-  const _TotalBar({required this.totalCents});
+/// Rodapé fixo: total e as ações que o usuário pode fazer no pedido.
+class _ActionBar extends StatelessWidget {
+  const _ActionBar({
+    required this.order,
+    required this.permissions,
+    required this.busy,
+    required this.onEdit,
+    required this.onSend,
+    required this.onInvoice,
+  });
 
-  final int totalCents;
+  final Order order;
+  final OrderPermissions? permissions;
+  final bool busy;
+  final VoidCallback onEdit;
+  final VoidCallback onSend;
+  final VoidCallback onInvoice;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final palette = context.palette;
+    final permissions = this.permissions;
+    final canEdit = permissions?.canEdit ?? false;
+    final canSend = permissions?.canSend ?? false;
+    final canInvoice = permissions?.canInvoice ?? false;
+
+    Widget progressOr(IconData icon) => busy
+        ? SizedBox.square(
+            dimension: 18,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              color: scheme.onPrimary,
+            ),
+          )
+        : Icon(icon);
+
     return Container(
       decoration: BoxDecoration(
         color: scheme.surface,
@@ -450,15 +610,59 @@ class _TotalBar extends StatelessWidget {
             horizontal: AppSpacing.screen,
             vertical: AppSpacing.lg,
           ),
-          child: Row(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: Text(
-                  'Total',
-                  style: text.body.copyWith(color: palette.textSecondary),
-                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Total',
+                      style: text.body.copyWith(color: palette.textSecondary),
+                    ),
+                  ),
+                  Text(Formatters.cents(order.totalCents), style: text.value),
+                ],
               ),
-              Text(Formatters.cents(totalCents), style: text.value),
+              if (canEdit || canSend || canInvoice) ...[
+                const SizedBox(height: AppSpacing.md),
+                Row(
+                  children: [
+                    if (canEdit)
+                      Expanded(
+                        flex: 2,
+                        child: OutlinedButton.icon(
+                          // Sem os itens no aparelho não dá para montar o
+                          // formulário (eles chegam pela busca do detalhe).
+                          onPressed: busy || !order.itemsLoaded ? null : onEdit,
+                          icon: const Icon(Icons.edit_outlined),
+                          label: const Text('Editar'),
+                        ),
+                      ),
+                    if (canEdit && (canSend || canInvoice))
+                      const SizedBox(width: AppSpacing.md),
+                    if (canSend)
+                      Expanded(
+                        flex: 3,
+                        child: FilledButton.icon(
+                          onPressed: busy ? null : onSend,
+                          icon: progressOr(Icons.send_outlined),
+                          label: const Text('Enviar pedido'),
+                        ),
+                      ),
+                    if (canInvoice)
+                      Expanded(
+                        flex: 3,
+                        child: FilledButton.icon(
+                          onPressed: busy ? null : onInvoice,
+                          icon: progressOr(Icons.receipt_long_outlined),
+                          label: const Text('Faturar pedido'),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),

@@ -62,14 +62,7 @@ class _OrdersPageState extends ConsumerState<OrdersPage> {
     if (mounted) setState(() => _leaving = false);
   }
 
-  // Fase 4: abre o formulário de novo pedido.
-  void _createOrder() {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        const SnackBar(content: Text('Criação de pedidos em breve.')),
-      );
-  }
+  void _createOrder() => context.push(AppRoutes.newOrder);
 
   /// Erro de refresh já avisado (o mesmo erro não gera dois snackbars).
   Object? _notifiedError;

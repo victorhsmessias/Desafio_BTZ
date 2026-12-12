@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../features/auth/presentation/login_page.dart';
 import '../features/auth/presentation/session_notifier.dart';
 import '../features/orders/presentation/order_detail_page.dart';
+import '../features/orders/presentation/order_form_page.dart';
 import '../features/orders/presentation/orders_page.dart';
 import 'splash_page.dart';
 
@@ -14,10 +15,41 @@ abstract final class AppRoutes {
   static const home = '/';
   static const orderDetail = '/pedidos/:localId';
 
+  /// Novo pedido. Declarada antes de [orderDetail], senão "novo" seria lido
+  /// como um `localId`.
+  static const newOrder = '/pedidos/novo';
+  static const editOrder = '/pedidos/:localId/editar';
+
   /// `/pedidos/{localId}`.
   static String orderDetailPath(String localId) =>
       '/pedidos/${Uri.encodeComponent(localId)}';
+
+  /// `/pedidos/{localId}/editar`.
+  static String editOrderPath(String localId) =>
+      '${orderDetailPath(localId)}/editar';
 }
+
+/// Rotas das telas de pedidos (lista, novo, detalhe e edição).
+List<RouteBase> orderRoutes() => [
+  GoRoute(
+    path: AppRoutes.home,
+    builder: (context, state) => const OrdersPage(),
+  ),
+  GoRoute(
+    path: AppRoutes.newOrder,
+    builder: (context, state) => const OrderFormPage(),
+  ),
+  GoRoute(
+    path: AppRoutes.orderDetail,
+    builder: (context, state) =>
+        OrderDetailPage(localId: state.pathParameters['localId']!),
+  ),
+  GoRoute(
+    path: AppRoutes.editOrder,
+    builder: (context, state) =>
+        OrderFormPage(localId: state.pathParameters['localId']),
+  ),
+];
 
 /// Para onde ir conforme a sessão: lendo → abertura; sem sessão → login;
 /// com sessão, fora do login e da abertura.
@@ -56,15 +88,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: AppRoutes.login,
         builder: (context, state) => const LoginPage(),
       ),
-      GoRoute(
-        path: AppRoutes.home,
-        builder: (context, state) => const OrdersPage(),
-      ),
-      GoRoute(
-        path: AppRoutes.orderDetail,
-        builder: (context, state) =>
-            OrderDetailPage(localId: state.pathParameters['localId']!),
-      ),
+      ...orderRoutes(),
     ],
   );
   ref.onDispose(() {

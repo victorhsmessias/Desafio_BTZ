@@ -6,9 +6,11 @@ import '../../../core/database/database_provider.dart';
 import '../../../core/network/api_envelope.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/utils/id_generator.dart';
+import '../../../core/utils/text_search.dart';
 import '../domain/order.dart';
 import '../domain/order_detail.dart';
 import '../domain/order_failures.dart';
+import '../domain/order_input.dart';
 import '../domain/order_item.dart';
 import '../domain/order_status.dart';
 import 'models/order_dto.dart';
@@ -54,42 +56,13 @@ class OrdersRepository {
       (o) => OrderingTerm.desc(o.createdAt),
       (o) => OrderingTerm.asc(o.localId),
     ]);
-    final matches = searchMatcher(query);
+    final matches = TextSearch.nameOrDocument(query);
     return select.watch().map(
       (rows) => [
         for (final row in rows)
           if (matches(row.customerName, row.customerDocument)) _toOrder(row),
       ],
     );
-  }
-
-  /// Filtro da busca por cliente: nome sem diferenciar maiúsculas nem
-  /// acentos, ou CNPJ comparando só os dígitos.
-  static bool Function(String name, String? document) searchMatcher(
-    String query,
-  ) {
-    final term = foldText(query.trim());
-    if (term.isEmpty) return (_, _) => true;
-    final digits = query.replaceAll(RegExp(r'\D'), '');
-    return (name, document) {
-      if (foldText(name).contains(term)) return true;
-      if (digits.isEmpty || document == null) return false;
-      return document.replaceAll(RegExp(r'\D'), '').contains(digits);
-    };
-  }
-
-  static const _accents = 'áàâãäéèêëíìîïóòôõöúùûüçñ';
-  static const _plain = 'aaaaaeeeeiiiiooooouuuucn';
-
-  /// Minúsculas e sem acentos: `"Ótica São João"` → `"otica sao joao"`.
-  static String foldText(String value) {
-    final lower = value.toLowerCase();
-    final buffer = StringBuffer();
-    for (final char in lower.split('')) {
-      final index = _accents.indexOf(char);
-      buffer.write(index < 0 ? char : _plain[index]);
-    }
-    return buffer.toString();
   }
 
   /// Detalhe do pedido em cache, com itens, SKU e cidade do cliente.
@@ -169,6 +142,202 @@ class OrdersRepository {
   }
 
   // ---------------------------------------------------------------------------
+  // Escrita
+  //
+  // Fase 4: as operações vão direto à API e o resultado é gravado no banco.
+  // Na fase 5 elas passam a gravar no aparelho e enfileirar, com a mesma
+  // assinatura (por isso recebem nomes e preços, não só os uuids).
+  //
+  // Erros: 422 → [OrderValidationException]; 409 → [OrderConflictException]
+  // (com o pedido relido do servidor); 404 → [OrderNotFoundException] (sai do
+  // cache); 403 → [OrderForbiddenException]. Rede, timeout e 429 saem como
+  // `ApiException`.
+
+  /// Cria o pedido em rascunho e devolve o `localId` dele no aparelho.
+  Future<String> createOrder({
+    required String ownerUuid,
+    required OrderInput input,
+  }) async {
+    final OrderDto dto;
+    try {
+      dto = await _api.create(input);
+    } on ApiException catch (error) {
+      throw _validationOr(error);
+    }
+    return _db.transaction(() => _upsert(ownerUuid, dto));
+  }
+
+  /// Edita o rascunho [localId] (lock otimista).
+  ///
+  /// [baseVersion] é a `version` do pedido quando a edição começou. É ela
+  /// que vai para a API, não a do cache na hora de salvar: o cache pode ter
+  /// sido atualizado no meio (busca da lista, releitura de um 409), e mandar
+  /// a versão nova sobrescreveria a mudança do servidor sem o usuário ver.
+  /// Sem [baseVersion], usa a do cache.
+  ///
+  /// Lança [OrderNotEditableException] sem chamar a API se o pedido não é
+  /// rascunho ou se os itens não estão no aparelho.
+  Future<void> updateOrder({
+    required String ownerUuid,
+    required String localId,
+    required OrderInput input,
+    int? baseVersion,
+  }) async {
+    final row = await _requireRow(ownerUuid, localId);
+    if (!row.status.isEditable || !row.itemsLoaded) {
+      throw OrderNotEditableException(
+        localId,
+        itemsMissing: row.status.isEditable && !row.itemsLoaded,
+      );
+    }
+    final (uuid, cachedVersion) = _serverRef(row);
+    final OrderDto dto;
+    try {
+      dto = await _api.update(
+        uuid,
+        input,
+        version: baseVersion ?? cachedVersion,
+      );
+    } on ApiException catch (error) {
+      throw await _writeError(
+        error,
+        ownerUuid: ownerUuid,
+        row: row,
+        stillAllowed: (status) => status.isEditable,
+      );
+    }
+    await _db.transaction(() => _upsert(ownerUuid, dto));
+  }
+
+  /// Muda o status: [OrderStatus.sent] (rascunho → enviado, dono ou admin)
+  /// ou [OrderStatus.invoiced] (enviado → faturado, só admin).
+  Future<void> changeStatus({
+    required String ownerUuid,
+    required String localId,
+    required OrderStatus target,
+  }) async {
+    final row = await _requireRow(ownerUuid, localId);
+    final (uuid, version) = _serverRef(row);
+    final OrderDto dto;
+    try {
+      dto = await _api.changeStatus(uuid, target, version: version);
+    } on ApiException catch (error) {
+      throw await _writeError(
+        error,
+        ownerUuid: ownerUuid,
+        row: row,
+        stillAllowed: (status) => status == target.previous,
+      );
+    }
+    await _db.transaction(() => _upsert(ownerUuid, dto));
+  }
+
+  /// Exclui o rascunho no servidor e tira do aparelho (itens em cascata).
+  ///
+  /// Lança [OrderNotEditableException] sem chamar a API se não é rascunho.
+  Future<void> deleteOrder({
+    required String ownerUuid,
+    required String localId,
+  }) async {
+    final row = await _requireRow(ownerUuid, localId);
+    if (!row.status.isEditable) throw OrderNotEditableException(localId);
+    final (uuid, version) = _serverRef(row);
+    try {
+      await _api.delete(uuid, version: version);
+    } on ApiException catch (error) {
+      throw await _writeError(
+        error,
+        ownerUuid: ownerUuid,
+        row: row,
+        stillAllowed: (status) => status.isEditable,
+      );
+    }
+    await _deleteRow(localId);
+  }
+
+  Future<OrderRow> _requireRow(String ownerUuid, String localId) async {
+    final row = await _findByLocalId(ownerUuid, localId);
+    if (row == null) throw OrderNotFoundException(localId);
+    return row;
+  }
+
+  /// `server_uuid` e `version` do pedido. Na fase 4 todo pedido em cache veio
+  /// do servidor; pedidos só locais chegam na fase 5, com a fila.
+  static (String, int) _serverRef(OrderRow row) {
+    final uuid = row.serverUuid;
+    final version = row.version;
+    if (uuid == null || version == null) {
+      throw StateError('Pedido ${row.localId} ainda não existe no servidor');
+    }
+    return (uuid, version);
+  }
+
+  Future<void> _deleteRow(String localId) =>
+      (_db.delete(_db.orders)..where((o) => o.localId.equals(localId))).go();
+
+  static Object _validationOr(ApiException error) => error.isValidation
+      ? OrderValidationException.fromFieldErrors(
+          error.fieldErrors,
+          message: error.message,
+        )
+      : error;
+
+  /// Converte a falha de uma escrita no erro de domínio.
+  ///
+  /// No 409 e no 403 relê o pedido do servidor e grava no banco, para a tela
+  /// mostrar o estado atual. A API não manda o código (E34/E35) no corpo: se o
+  /// status relido ainda permite a operação ([stillAllowed]), a causa foi a
+  /// versão desatualizada (E35); senão, o status (E34).
+  Future<Object> _writeError(
+    ApiException error, {
+    required String ownerUuid,
+    required OrderRow row,
+    required bool Function(OrderStatus status) stillAllowed,
+  }) async {
+    if (error.isNotFound) {
+      await _deleteRow(row.localId);
+      return OrderNotFoundException(row.localId);
+    }
+    if (error.isConflict || error.isForbidden) {
+      final OrderDto? server;
+      try {
+        server = await _reload(ownerUuid, row);
+      } on OrderNotFoundException catch (notFound) {
+        return notFound;
+      }
+      if (error.isForbidden) {
+        return OrderForbiddenException(message: error.message);
+      }
+      final statusChanged = server != null && !stillAllowed(server.status);
+      return OrderConflictException(
+        localId: row.localId,
+        kind: statusChanged
+            ? OrderConflictKind.statusNotAllowed
+            : OrderConflictKind.staleVersion,
+        message: error.message,
+        reloaded: server != null,
+      );
+    }
+    return _validationOr(error);
+  }
+
+  /// Relê o pedido do servidor e grava no banco. Devolve `null` se a
+  /// releitura falhar por outro motivo que não 404.
+  Future<OrderDto?> _reload(String ownerUuid, OrderRow row) async {
+    final uuid = row.serverUuid;
+    if (uuid == null) return null;
+    try {
+      final dto = await _api.get(uuid);
+      await _db.transaction(() => _upsert(ownerUuid, dto));
+      return dto;
+    } on ApiException catch (error) {
+      if (!error.isNotFound) return null;
+      await _deleteRow(row.localId);
+      throw OrderNotFoundException(row.localId);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
   // Gravação
 
   /// Grava o pedido do servidor, reaproveitando o `local_id` se ele já está
@@ -177,7 +346,9 @@ class OrdersRepository {
   /// Com itens (detalhe), troca os itens e marca `items_loaded`. Sem itens
   /// (lista), mantém os itens em cache só se a `version` não mudou; se mudou,
   /// eles estão velhos e saem.
-  Future<void> _upsert(String ownerUuid, OrderDto dto) async {
+  ///
+  /// Devolve o `local_id` do pedido.
+  Future<String> _upsert(String ownerUuid, OrderDto dto) async {
     final existing =
         await (_db.select(_db.orders)..where(
               (o) =>
@@ -188,7 +359,9 @@ class OrdersRepository {
     // Resposta atrasada (ex.: a lista saiu antes do detalhe e chegou depois):
     // não troca uma versão mais nova por uma mais velha.
     final cachedVersion = existing?.version;
-    if (cachedVersion != null && dto.version < cachedVersion) return;
+    if (cachedVersion != null && dto.version < cachedVersion) {
+      return existing!.localId;
+    }
 
     final localId = existing?.localId ?? _newId();
     final items = dto.items;
@@ -240,6 +413,7 @@ class OrdersRepository {
         ]);
       });
     }
+    return localId;
   }
 
   /// Remove do cache os pedidos sincronizados que deveriam ter vindo na
