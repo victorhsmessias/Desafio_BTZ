@@ -6,18 +6,8 @@ import 'api_exception.dart';
 import 'api_routes.dart';
 import 'auth_events.dart';
 
-/// Lê o token guardado (ou `null` sem sessão).
 typedef TokenReader = Future<StoredToken?> Function();
 
-/// Injeta `Authorization: Bearer` e trata o 401.
-///
-/// - Rotas com bearer: token vencido pelo relógio é barrado antes da rede e
-///   vira [AuthFailure.sessionExpired], igual a um 401 E29 da API.
-/// - 401 em rota só de `X-Api-Key` vira [AuthFailure.invalidApiKey] (E16).
-/// - 401 no login é ambíguo (E16 ou E27) e fica com o repositório de auth.
-///
-/// O interceptor só avisa; quem apaga o token é a sessão, e nada aqui toca
-/// no banco ou na fila.
 class AuthInterceptor extends Interceptor {
   AuthInterceptor({
     required this._readToken,

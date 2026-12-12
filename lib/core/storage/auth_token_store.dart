@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'secure_storage.dart';
 
-/// Token de acesso guardado e o horário em que vence (6 h, sem renovação).
 @immutable
 class StoredToken {
   const StoredToken({required this.token, required this.expiresAt});
@@ -11,7 +10,6 @@ class StoredToken {
   final String token;
   final DateTime expiresAt;
 
-  /// Folga para não mandar um token que vence durante a requisição.
   static const expirySkew = Duration(minutes: 1);
 
   bool isExpiredAt(DateTime now) =>
@@ -21,10 +19,6 @@ class StoredToken {
   String toString() => 'StoredToken(***, expiresAt: $expiresAt)';
 }
 
-/// Sessão no secure storage: token, `expires_at`, usuário (JSON) e o e-mail
-/// lembrado na tela de login.
-///
-/// [clearToken] apaga só o token: usuário, banco e fila continuam.
 class AuthTokenStore {
   AuthTokenStore(this._storage);
 
@@ -57,7 +51,6 @@ class AuthTokenStore {
   Future<void> saveUserJson(String json) =>
       _storage.write(StorageKeys.authUser, json);
 
-  /// Só no "Sair": o usuário escolheu encerrar a sessão.
   Future<void> clearUser() => _storage.delete(StorageKeys.authUser);
 
   Future<String?> readRememberedEmail() =>

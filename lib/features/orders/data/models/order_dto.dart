@@ -5,11 +5,6 @@ import '../../domain/order.dart';
 import '../../domain/order_item.dart';
 import '../../domain/order_status.dart';
 
-/// Pedido como vem da API (`OrderSummaryResource` ou `OrderResource`),
-/// já com dinheiro em centavos.
-///
-/// Não tem `localId`: quem decide se o pedido já existe no SQLite é o
-/// repositório, que chama [toDomain] com o `localId` certo.
 @immutable
 class OrderDto {
   const OrderDto({
@@ -64,8 +59,6 @@ class OrderDto {
   final int version;
   final DateTime createdAt;
   final DateTime updatedAt;
-
-  /// `null` no resumo da lista (`GET /orders`); preenchido no detalhe.
   final List<OrderItem>? items;
 
   Order toDomain({required String localId, required String ownerUserUuid}) {

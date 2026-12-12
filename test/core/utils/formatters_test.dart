@@ -5,7 +5,6 @@ import 'package:pedidos_em_campo/core/utils/formatters.dart';
 void main() {
   setUpAll(() => initializeDateFormatting(Formatters.locale));
 
-  // Datas locais: os formatadores convertem para o fuso do aparelho.
   final local = DateTime(2026, 12, 3, 14, 5);
 
   test('data no padrão dd/MM/yyyy', () {

@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart' show immutable;
 
-/// Dados de paginação (`ApiPaginationMeta`).
 @immutable
 class PageMeta {
   const PageMeta({
@@ -36,7 +35,6 @@ class PageMeta {
   int get hashCode => Object.hash(currentPage, perPage, total, lastPage);
 }
 
-/// Página de resultados já convertidos.
 @immutable
 class Paged<T> {
   const Paged({required this.items, required this.meta});
@@ -45,16 +43,13 @@ class Paged<T> {
   final PageMeta meta;
 }
 
-/// Leitura do envelope `{status, message, data, meta?}` das respostas.
 abstract final class ApiEnvelope {
-  /// `data` como objeto (`{data: {...}}`).
   static Map<String, dynamic> dataObject(Object? body) {
     final data = _data(body);
     if (data is Map<String, dynamic>) return data;
     throw const FormatException('Resposta sem objeto em "data"');
   }
 
-  /// `data` como lista + `meta`, convertendo cada item com [fromJson].
   static Paged<T> page<T>(
     Object? body,
     T Function(Map<String, dynamic> json) fromJson,
@@ -78,8 +73,6 @@ abstract final class ApiEnvelope {
     );
   }
 
-  /// Converte erros de tipo (campo ausente, item que não é objeto) em
-  /// [FormatException], para quem chama tratar um só tipo de erro de parse.
   static T _guard<T>(T Function() parse) {
     try {
       return parse();
