@@ -1,27 +1,9 @@
+import 'dart:io' show IOException;
+
 import 'package:dio/dio.dart';
 
-/// Categoria da falha, para a UI e o `SyncEngine` decidirem o que fazer.
-enum ApiErrorKind {
-  /// Sem conexão ou servidor inalcançável.
-  network,
+enum ApiErrorKind { network, timeout, http, cancelled, unknown }
 
-  /// Tempo esgotado ao conectar, enviar ou receber.
-  timeout,
-
-  /// A API respondeu com status de erro (ver [ApiException.statusCode]).
-  http,
-
-  /// Requisição cancelada pelo app.
-  cancelled,
-
-  /// Qualquer outra falha (resposta inesperada, erro de parse...).
-  unknown,
-}
-
-/// Erro da API no formato `{status, message, errors}`.
-///
-/// O código interno (E16, E29, E35...) não vem no corpo da resposta; quem
-/// precisa distingui-lo usa o status HTTP e a rota chamada.
 class ApiException implements Exception {
   const ApiException({
     required this.kind,
@@ -31,7 +13,6 @@ class ApiException implements Exception {
   });
 
   factory ApiException.fromDioException(DioException error) {
-    // Rejeição feita pelo próprio app (ex.: token vencido antes da rede).
     final cause = error.error;
     if (cause is ApiException) return cause;
     switch (error.type) {
@@ -50,13 +31,15 @@ class ApiException implements Exception {
           statusCode: response?.statusCode,
           data: response?.data,
         );
+      // O Dio devolve parte das quedas de conexão como `unknown`.
+      case DioExceptionType.unknown when cause is IOException:
+        return const ApiException(kind: ApiErrorKind.network);
       case DioExceptionType.badCertificate:
       case DioExceptionType.unknown:
         return ApiException(kind: ApiErrorKind.unknown, message: error.message);
     }
   }
 
-  /// Lê o corpo de erro da API (`ApiError` / `ApiValidationError`).
   factory ApiException.fromResponse({int? statusCode, Object? data}) {
     String? message;
     var fieldErrors = const <String, List<String>>{};
@@ -75,11 +58,7 @@ class ApiException implements Exception {
 
   final ApiErrorKind kind;
   final int? statusCode;
-
-  /// Mensagem da API (já em pt-BR), quando houver.
   final String? message;
-
-  /// Erros por campo do 422 (`{"items.0.quantity": ["..."]}`).
   final Map<String, List<String>> fieldErrors;
 
   bool get isUnauthorized => statusCode == 401;
@@ -90,7 +69,6 @@ class ApiException implements Exception {
   bool get isRateLimited => statusCode == 429;
   bool get isServerError => statusCode != null && statusCode! >= 500;
 
-  /// Falhas temporárias: vale tentar de novo com backoff.
   bool get isRetryable =>
       kind == ApiErrorKind.network ||
       kind == ApiErrorKind.timeout ||

@@ -5,7 +5,6 @@ import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
 import '../../../auth/domain/auth_user.dart';
 
-/// Avatar com as iniciais do usuário; abre o menu com o perfil e "Sair".
 class UserAvatarMenu extends StatelessWidget {
   const UserAvatarMenu({
     super.key,
@@ -78,7 +77,6 @@ class UserAvatarMenu extends StatelessWidget {
     );
   }
 
-  /// "Bia Vendedora" → "BV"; "Ana" → "A".
   static String initials(String name) {
     final parts = name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty);
     if (parts.isEmpty) return '?';

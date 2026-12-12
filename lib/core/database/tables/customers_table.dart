@@ -1,6 +1,5 @@
 import 'package:drift/drift.dart';
 
-/// Cache do catálogo de clientes.
 @DataClassName('CustomerRow')
 class Customers extends Table {
   TextColumn get uuid => text()();

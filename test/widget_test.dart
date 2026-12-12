@@ -5,12 +5,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:pedidos_em_campo/app/app.dart';
+import 'package:pedidos_em_campo/app/widgets/offline_bar.dart';
 import 'package:pedidos_em_campo/core/database/app_database.dart';
 import 'package:pedidos_em_campo/core/database/database_provider.dart';
 import 'package:pedidos_em_campo/core/network/api_config.dart';
 import 'package:pedidos_em_campo/core/network/api_envelope.dart';
+import 'package:pedidos_em_campo/core/network/api_exception.dart';
 import 'package:pedidos_em_campo/core/network/auth_events.dart';
 import 'package:pedidos_em_campo/core/storage/secure_storage.dart';
+import 'package:pedidos_em_campo/core/sync/connectivity.dart';
 import 'package:pedidos_em_campo/core/utils/clock.dart';
 import 'package:pedidos_em_campo/features/auth/data/auth_api.dart';
 import 'package:pedidos_em_campo/features/auth/domain/auth_user.dart';
@@ -19,9 +22,14 @@ import 'package:pedidos_em_campo/features/catalog/domain/customer.dart';
 import 'package:pedidos_em_campo/features/catalog/domain/product.dart';
 import 'package:pedidos_em_campo/features/orders/data/models/order_dto.dart';
 import 'package:pedidos_em_campo/features/orders/data/orders_api.dart';
+import 'package:pedidos_em_campo/features/orders/data/orders_repository.dart';
+import 'package:pedidos_em_campo/features/orders/domain/order.dart';
+import 'package:pedidos_em_campo/features/orders/domain/order_input.dart';
 import 'package:pedidos_em_campo/features/orders/domain/order_status.dart';
 
+import 'helpers/fake_network.dart';
 import 'helpers/in_memory_store.dart';
+import 'helpers/order_fixtures.dart';
 
 class _MockAuthApi extends Mock implements AuthApi {}
 
@@ -41,8 +49,17 @@ void main() {
   late _MockCatalogApi catalogApi;
   late AppDatabase db;
   late InMemoryStore storage;
+  late FakeNetwork network;
 
-  setUpAll(() => registerFallbackValue(OrderStatus.draft));
+  setUpAll(() {
+    registerFallbackValue(OrderStatus.draft);
+    registerFallbackValue(
+      const OrderInput(
+        customer: OrderCustomer(uuid: 'x', name: 'x'),
+        items: [],
+      ),
+    );
+  });
 
   setUp(() {
     api = _MockAuthApi();
@@ -71,6 +88,7 @@ void main() {
       (_) async => const Paged<Product>(items: [], meta: _emptyMeta),
     );
     storage = InMemoryStore();
+    network = FakeNetwork();
     when(() => api.me()).thenAnswer(
       (_) async => const AuthUser(
         uuid: 'u-1',
@@ -98,13 +116,14 @@ void main() {
           catalogApiProvider.overrideWithValue(catalogApi),
           appDatabaseProvider.overrideWithValue(db),
           clockProvider.overrideWithValue(() => now),
+          networkMonitorProvider.overrideWithValue(network),
         ],
         child: const App(),
       ),
     );
     await tester.pumpAndSettle();
-    // Desmonta o app e deixa o drift fechar as streams (ele usa um timer de
-    // 0 ms) antes da checagem de timers pendentes do flutter_test.
+    // O drift fecha as streams em um timer de 0 ms, que precisa rodar antes da
+    // checagem de timers pendentes do flutter_test.
     addTearDown(() async {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(Duration.zero);
@@ -112,7 +131,6 @@ void main() {
     return ProviderScope.containerOf(tester.element(find.byType(App)));
   }
 
-  /// Abre o menu do avatar e toca em "Sair".
   Future<void> logout(WidgetTester tester) async {
     await tester.tap(find.byTooltip('Conta de Bia Vendedora'));
     await tester.pumpAndSettle();
@@ -203,6 +221,75 @@ void main() {
     expect(find.text('Sessão expirada'), findsOneWidget);
     expect(storage.values.containsKey(StorageKeys.authToken), isFalse);
     expect(storage.values[StorageKeys.authUser], _userJson);
+  });
+
+  testWidgets('pedido criado sem rede sobe ao voltar do segundo plano', (
+    tester,
+  ) async {
+    saveSession();
+    network.up = false;
+    final container = await pumpApp(tester);
+    await container
+        .read(ordersRepositoryProvider)
+        .createOrder(
+          ownerUuid: 'u-1',
+          input: const OrderInput(
+            customer: OrderCustomer(uuid: 'cust-1', name: 'Cliente 1 Ltda'),
+            items: [],
+          ),
+        );
+    await tester.pumpAndSettle();
+    expect(find.text('Pendente'), findsOneWidget);
+    expect(find.byType(OfflineBar), findsOneWidget);
+    when(() => ordersApi.create(any())).thenAnswer((_) async => orderDto(1));
+
+    network.up = true;
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    await tester.pumpAndSettle();
+
+    verify(() => ordersApi.create(any())).called(1);
+    expect(find.byType(OfflineBar), findsNothing);
+    expect(find.text('Pendente'), findsNothing);
+  });
+
+  testWidgets('401 no envio leva ao login sem apagar o pedido nem a '
+      'fila', (tester) async {
+    saveSession();
+    final container = await pumpApp(tester);
+    when(() => ordersApi.create(any())).thenAnswer((_) async {
+      container.read(authEventsProvider).emit(AuthFailure.sessionExpired);
+      throw const ApiException(kind: ApiErrorKind.http, statusCode: 401);
+    });
+    await container
+        .read(ordersRepositoryProvider)
+        .createOrder(
+          ownerUuid: 'u-1',
+          input: const OrderInput(
+            customer: OrderCustomer(uuid: 'cust-1', name: 'Cliente 1 Ltda'),
+            items: [],
+          ),
+        );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Sessão expirada'), findsOneWidget);
+    expect(storage.values.containsKey(StorageKeys.authToken), isFalse);
+    final (orders, queue) = (await tester.runAsync(
+      () async => (
+        await db.select(db.orders).get(),
+        await db.select(db.syncQueue).get(),
+      ),
+    ))!;
+    expect(orders, hasLength(1));
+    expect(queue, hasLength(1));
   });
 
   testWidgets('401 E16 mostra o aviso de chave na home', (tester) async {

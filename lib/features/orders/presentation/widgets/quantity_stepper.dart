@@ -6,9 +6,6 @@ import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
 import '../../domain/order_item.dart';
 
-/// Stepper − [quantidade] + do item. A quantidade também pode ser digitada.
-///
-/// Na quantidade mínima, o − vira lixeira e remove o item ([onRemove]).
 class QuantityStepper extends StatefulWidget {
   const QuantityStepper({
     super.key,
@@ -21,8 +18,6 @@ class QuantityStepper extends StatefulWidget {
   });
 
   final int value;
-
-  /// Nome do produto, para os rótulos de acessibilidade.
   final String productName;
   final ValueChanged<int> onChanged;
   final VoidCallback onRemove;
@@ -60,7 +55,6 @@ class _QuantityStepperState extends State<QuantityStepper> {
     super.dispose();
   }
 
-  /// Ao sair do campo, mostra o valor válido (o vazio ou o 0 não ficam).
   void _onFocusChange() {
     if (!_focus.hasFocus) _controller.text = '${widget.value}';
   }

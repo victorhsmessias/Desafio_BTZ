@@ -12,7 +12,6 @@ import 'package:pedidos_em_campo/core/storage/secure_storage.dart';
 
 import '../../helpers/in_memory_store.dart';
 
-/// Adapter que não acessa a rede: guarda a requisição e responde 200.
 class _RecordingAdapter implements HttpClientAdapter {
   RequestOptions? last;
   bool closed = false;

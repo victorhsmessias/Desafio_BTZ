@@ -259,11 +259,8 @@ void main() {
     test('busca de cliente pelo CNPJ com e sem máscara', () async {
       await seedCustomers();
 
-      // Cadastro com máscara, busca sem.
       expect(await customerUuids('11222333000181'), ['c-otica']);
-      // Cadastro sem máscara, busca com.
       expect(await customerUuids('44.555.666/0001-72'), ['c-acougue']);
-      // Trecho do CNPJ.
       expect(await customerUuids('77.888'), ['c-mercado']);
     });
 

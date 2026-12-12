@@ -1,6 +1,5 @@
 import '../../domain/customer.dart';
 
-/// Conversão do `CustomerResource` da API.
 abstract final class CustomerDto {
   static Customer fromJson(Map<String, dynamic> json) => Customer(
     uuid: json['uuid'] as String,

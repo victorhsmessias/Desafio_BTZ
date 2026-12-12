@@ -8,7 +8,6 @@ import 'package:pedidos_em_campo/features/orders/presentation/orders_list_entrie
 void main() {
   setUpAll(() => initializeDateFormatting(Formatters.locale));
 
-  // Horários locais: os cabeçalhos usam a data no fuso do aparelho.
   final now = DateTime(2026, 12, 11, 15, 30);
 
   Order order(String id, DateTime createdAt) => Order(
@@ -21,7 +20,6 @@ void main() {
     updatedAt: createdAt,
   );
 
-  /// Resumo legível das entradas: `#Hoje*` (cabeçalho, `*` = primeiro) ou o id.
   List<String> describe(List<OrderListEntry> entries) => [
     for (final entry in entries)
       switch (entry) {

@@ -10,12 +10,6 @@ import '../domain/customer.dart';
 import '../domain/product.dart';
 import 'catalog_api.dart';
 
-/// Cache do catálogo (clientes e produtos) no SQLite, para o formulário de
-/// pedido funcionar offline.
-///
-/// O catálogo é do candidato (da API key), não do usuário logado: as tabelas
-/// não têm dono. Cada atualização baixa a lista inteira e troca o cache por
-/// ela, então o que foi excluído no servidor some daqui também.
 class CatalogRepository {
   CatalogRepository({
     required this._api,
@@ -27,16 +21,10 @@ class CatalogRepository {
   final AppDatabase _db;
   final Clock _clock;
 
-  /// Idade máxima do cache antes de [refreshIfStale] baixar de novo.
   static const maxAge = Duration(hours: 6);
 
   Future<void>? _running;
 
-  // ---------------------------------------------------------------------------
-  // Leitura (SQLite)
-
-  /// Clientes em cache por nome, filtrados por [query] (nome sem acentos nem
-  /// maiúsculas, ou CNPJ com ou sem máscara).
   Stream<List<Customer>> watchCustomers({String query = ''}) {
     final matches = TextSearch.nameOrDocument(query);
     return _db
@@ -50,8 +38,6 @@ class CatalogRepository {
         );
   }
 
-  /// Produtos em cache por nome, filtrados por [query] (nome ou SKU). Com
-  /// [activeOnly], só os que podem entrar em pedidos.
   Stream<List<Product>> watchProducts({
     String query = '',
     bool activeOnly = false,
@@ -67,8 +53,6 @@ class CatalogRepository {
     );
   }
 
-  /// Ordena por nome como em pt-BR, sem diferenciar acentos nem maiúsculas.
-  /// O `ORDER BY` do SQLite é binário ("Arroz" antes de "Açúcar").
   static List<T> _byName<T>(List<T> items, String Function(T) name) {
     final keyed = [
       for (final item in items) (TextSearch.fold(name(item)), item),
@@ -76,7 +60,6 @@ class CatalogRepository {
     return [for (final (_, item) in keyed) item];
   }
 
-  /// Cliente em cache, ou `null`.
   Future<Customer?> getCustomer(String uuid) async {
     final row = await (_db.select(
       _db.customers,
@@ -84,7 +67,6 @@ class CatalogRepository {
     return row == null ? null : _toCustomer(row);
   }
 
-  /// Produtos em cache por uuid (os que não estão no cache ficam de fora).
   Future<Map<String, Product>> productsByUuid(Iterable<String> uuids) async {
     final set = uuids.toSet();
     if (set.isEmpty) return const {};
@@ -94,7 +76,6 @@ class CatalogRepository {
     return {for (final row in rows) row.uuid: _toProduct(row)};
   }
 
-  /// `true` se o catálogo de produtos já foi baixado (há algum em cache).
   Future<bool> hasProducts() async {
     final count = _db.products.uuid.count();
     final query = _db.selectOnly(_db.products)..addColumns([count]);
@@ -119,22 +100,14 @@ class CatalogRepository {
     active: r.active,
   );
 
-  // ---------------------------------------------------------------------------
-  // Atualização (API → SQLite)
-
-  /// Baixa clientes e produtos. Chamadas simultâneas reaproveitam a mesma.
-  ///
-  /// Lança `ApiException`; o cache anterior fica intacto se falhar.
   Future<void> refresh() => _running ??= _refreshBoth().whenComplete(() {
     _running = null;
   });
 
-  /// Baixa só se o cache estiver vazio ou mais velho que [maxAge].
   Future<void> refreshIfStale() async {
     if (await isStale()) await refresh();
   }
 
-  /// `true` se faltar clientes ou produtos, ou se algum estiver velho.
   Future<bool> isStale() async {
     final oldestCustomer = await _oldest(_db.customers, _db.customers.cachedAt);
     final oldestProduct = await _oldest(_db.products, _db.products.cachedAt);
@@ -174,12 +147,10 @@ class CatalogRepository {
   }
 
   Future<void> _refreshBoth() async {
-    // Em sequência: a API tem limite por chave e o catálogo é pequeno.
     await refreshCustomers();
     await refreshProducts();
   }
 
-  /// Percorre todas as páginas até `meta.last_page`.
   static Future<List<T>> _fetchAll<T>(
     Future<Paged<T>> Function({required int page}) fetch,
   ) async {

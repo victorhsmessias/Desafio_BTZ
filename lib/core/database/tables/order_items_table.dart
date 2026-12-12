@@ -2,7 +2,6 @@ import 'package:drift/drift.dart';
 
 import 'orders_table.dart';
 
-/// Itens do pedido, com o preço gravado na hora (centavos).
 @DataClassName('OrderItemRow')
 @TableIndex(name: 'order_items_order_idx', columns: {#orderLocalId})
 class OrderItems extends Table {

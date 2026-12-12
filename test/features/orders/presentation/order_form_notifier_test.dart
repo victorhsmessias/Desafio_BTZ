@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:pedidos_em_campo/core/sync/sync_status.dart';
 import 'package:pedidos_em_campo/features/auth/presentation/session_notifier.dart';
 import 'package:pedidos_em_campo/features/catalog/data/catalog_repository.dart';
 import 'package:pedidos_em_campo/features/catalog/domain/customer.dart';
@@ -68,6 +71,8 @@ Product _product(int n) => Product(
 OrderDetail _detail({
   OrderStatus status = OrderStatus.draft,
   bool itemsLoaded = true,
+  int version = 1,
+  SyncStatus syncStatus = SyncStatus.synced,
 }) => OrderDetail(
   order: Order(
     localId: 'local-1',
@@ -81,7 +86,8 @@ OrderDetail _detail({
     ),
     notes: 'Entregar cedo',
     totalCents: 27072,
-    version: 1,
+    version: version,
+    syncStatus: syncStatus,
     createdAt: fixtureBase,
     updatedAt: fixtureBase,
     itemsLoaded: itemsLoaded,
@@ -119,7 +125,6 @@ void main() {
     addTearDown(container.dispose);
   });
 
-  /// Abre o formulário e o mantém vivo (o provider é autoDispose).
   OrderFormNotifier open([String? localId]) {
     container.listen(orderFormProvider(localId), (_, _) {});
     return container.read(orderFormProvider(localId).notifier);
@@ -144,7 +149,7 @@ void main() {
               sku: 'CAFE-500',
               name: 'Café Torrado 500g',
               unit: ProductUnit.un,
-              priceCents: 1990, // preço atual, diferente do gravado (1890)
+              priceCents: 1990,
               active: true,
             ),
             sugar.productUuid: const Product(
@@ -159,7 +164,6 @@ void main() {
     );
   }
 
-  /// Formulário novo válido: cliente e café × 2.
   OrderFormNotifier filled() {
     final form = open()
       ..selectCustomer(_customer)
@@ -188,7 +192,6 @@ void main() {
       form.setQuantity(_beans.uuid, 10);
 
       final state = read();
-      // 6 × 18,90 + 10 × 8,49 = 113,40 + 84,90
       expect(state.totalCents, 19830);
       expect(state.unitCount, 16);
       expect(state.dirty, isTrue);
@@ -215,7 +218,6 @@ void main() {
       expect(read().canAddMore, isFalse);
       expect(form.addProduct(_product(101)), isFalse);
       expect(read().lines, hasLength(100));
-      // Somar a um item que já está continua valendo.
       expect(form.addProduct(_product(1)), isTrue);
     });
 
@@ -260,6 +262,7 @@ void main() {
         () => orders.createOrder(
           ownerUuid: any(named: 'ownerUuid'),
           input: any(named: 'input'),
+          seller: any(named: 'seller'),
         ),
       );
     });
@@ -281,6 +284,7 @@ void main() {
         () => orders.createOrder(
           ownerUuid: any(named: 'ownerUuid'),
           input: any(named: 'input'),
+          seller: any(named: 'seller'),
         ),
       ).thenAnswer((_) async => 'local-9');
       final form = filled()..setNotes('  Entregar pela manhã  ');
@@ -292,6 +296,10 @@ void main() {
                 () => orders.createOrder(
                   ownerUuid: seller.uuid,
                   input: captureAny(named: 'input'),
+                  seller: const OrderSeller(
+                    uuid: 'seller-1',
+                    name: 'Bia Vendedora',
+                  ),
                 ),
               ).captured.single
               as OrderInput;
@@ -309,6 +317,7 @@ void main() {
         () => orders.createOrder(
           ownerUuid: any(named: 'ownerUuid'),
           input: any(named: 'input'),
+          seller: any(named: 'seller'),
         ),
       ).thenAnswer((_) async => 'local-9');
       final form = filled()..setNotes('   ');
@@ -320,6 +329,7 @@ void main() {
                 () => orders.createOrder(
                   ownerUuid: any(named: 'ownerUuid'),
                   input: captureAny(named: 'input'),
+                  seller: any(named: 'seller'),
                 ),
               ).captured.single
               as OrderInput;
@@ -331,6 +341,7 @@ void main() {
         () => orders.createOrder(
           ownerUuid: any(named: 'ownerUuid'),
           input: any(named: 'input'),
+          seller: any(named: 'seller'),
         ),
       ).thenThrow(
         const OrderValidationException(
@@ -357,11 +368,12 @@ void main() {
       expect(state.visibleErrors.lines, isEmpty);
     });
 
-    test('falha de rede mantém o que foi preenchido', () async {
+    test('falha ao gravar no aparelho mantém o que foi preenchido', () async {
       when(
         () => orders.createOrder(
           ownerUuid: any(named: 'ownerUuid'),
           input: any(named: 'input'),
+          seller: any(named: 'seller'),
         ),
       ).thenThrow(Exception('sem rede'));
       final form = filled();
@@ -398,20 +410,13 @@ void main() {
         ]);
         expect(state.lines.first.unitPriceCents, 1990);
         expect(state.lines.first.sku, 'CAFE-500');
-        // 12 × 19,90 + 8 × 5,49
         expect(state.totalCents, 23880 + 4392);
         expect(state.dirty, isFalse);
       },
     );
 
     test('produto inativo no catálogo bloqueia o item', () async {
-      stubEdit(
-        _detail(),
-        products: {
-          'prod-1': _coffee,
-          // prod-2 fora do catálogo baixado: foi excluído.
-        },
-      );
+      stubEdit(_detail(), products: {'prod-1': _coffee});
       final form = open('local-1');
       await pumpEventQueue();
 
@@ -441,19 +446,19 @@ void main() {
     });
 
     test('sem os itens em cache, baixa o detalhe antes', () async {
-      var calls = 0;
+      var fetched = false;
       when(
         () => orders.watchOrder(
           ownerUuid: any(named: 'ownerUuid'),
           localId: any(named: 'localId'),
         ),
-      ).thenAnswer((_) => Stream.value(_detail(itemsLoaded: calls++ > 0)));
+      ).thenAnswer((_) => Stream.value(_detail(itemsLoaded: fetched)));
       when(
         () => orders.fetchDetail(
           ownerUuid: any(named: 'ownerUuid'),
           localId: any(named: 'localId'),
         ),
-      ).thenAnswer((_) async {});
+      ).thenAnswer((_) async => fetched = true);
       stubEditProducts(catalog);
 
       open('local-1');
@@ -540,7 +545,66 @@ void main() {
       ).called(1);
     });
 
-    test('404 ao salvar (excluído no servidor) fecha a edição', () async {
+    for (final (name, before, expected) in [
+      (
+        'envio do próprio aparelho: passa a partir da versão nova',
+        SyncStatus.pending,
+        2,
+      ),
+      (
+        'mudança de outro lugar: mantém a versão que o vendedor viu',
+        SyncStatus.synced,
+        1,
+      ),
+    ]) {
+      test('a version muda com o formulário aberto · $name', () async {
+        stubEdit(_detail());
+        final changes = StreamController<OrderDetail?>.broadcast();
+        addTearDown(changes.close);
+        when(
+          () => orders.watchOrder(
+            ownerUuid: any(named: 'ownerUuid'),
+            localId: any(named: 'localId'),
+          ),
+        ).thenAnswer((_) async* {
+          yield _detail(syncStatus: before);
+          yield* changes.stream;
+        });
+        final form = open('local-1');
+        await pumpEventQueue();
+        form.increment('prod-1');
+
+        changes.add(_detail(version: 2));
+        await pumpEventQueue();
+
+        expect(read('local-1').baseVersion, expected);
+        expect(read('local-1').lines.first.quantity, 13);
+      });
+    }
+
+    test('envio que termina enquanto o formulário abre: usa a versão '
+        'nova', () async {
+      stubEdit(_detail());
+      var current = _detail(syncStatus: SyncStatus.pending);
+      when(
+        () => orders.watchOrder(
+          ownerUuid: any(named: 'ownerUuid'),
+          localId: any(named: 'localId'),
+        ),
+      ).thenAnswer((_) => Stream.value(current));
+      when(() => catalog.productsByUuid(any())).thenAnswer((_) async {
+        current = _detail(version: 2);
+        return {'prod-1': _coffee, 'prod-2': _beans};
+      });
+
+      open('local-1');
+      await pumpEventQueue();
+
+      expect(read('local-1').phase, OrderFormPhase.ready);
+      expect(read('local-1').baseVersion, 2);
+    });
+
+    test('pedido que saiu do aparelho fecha a edição ao salvar', () async {
       stubEdit(_detail());
       when(
         () => orders.updateOrder(
@@ -567,7 +631,7 @@ void main() {
       expect(read().validation.notes, OrderFormState.notesTooLong);
     });
 
-    test('409 de versão avisa e "recarregar" relê o pedido', () async {
+    test('pedido enviado com o formulário aberto fecha a edição', () async {
       stubEdit(_detail());
       when(
         () => orders.updateOrder(
@@ -576,42 +640,7 @@ void main() {
           input: any(named: 'input'),
           baseVersion: any(named: 'baseVersion'),
         ),
-      ).thenThrow(
-        const OrderConflictException(
-          localId: 'local-1',
-          kind: OrderConflictKind.staleVersion,
-        ),
-      );
-      final form = open('local-1');
-      await pumpEventQueue();
-      form.increment('prod-1');
-
-      expect(await form.submit(), isNull);
-      expect(read('local-1').phase, OrderFormPhase.ready);
-      expect(read('local-1').submitError, isA<OrderConflictException>());
-
-      await form.reload();
-      final state = read('local-1');
-      expect(state.submitError, isNull);
-      expect(state.dirty, isFalse);
-      expect(state.lines.first.quantity, 12);
-    });
-
-    test('409 de status (já enviado) fecha a edição', () async {
-      stubEdit(_detail());
-      when(
-        () => orders.updateOrder(
-          ownerUuid: any(named: 'ownerUuid'),
-          localId: any(named: 'localId'),
-          input: any(named: 'input'),
-          baseVersion: any(named: 'baseVersion'),
-        ),
-      ).thenThrow(
-        const OrderConflictException(
-          localId: 'local-1',
-          kind: OrderConflictKind.statusNotAllowed,
-        ),
-      );
+      ).thenThrow(const OrderNotEditableException('local-1'));
       final form = open('local-1');
       await pumpEventQueue();
       form.increment('prod-1');

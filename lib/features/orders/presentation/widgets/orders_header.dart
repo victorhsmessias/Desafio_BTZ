@@ -6,8 +6,6 @@ import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_typography.dart';
 import '../../domain/order_status.dart';
 
-/// Cabeçalho primário da lista: marca, título, [trailing] (avatar), busca
-/// e chips de filtro por status.
 class OrdersHeader extends StatelessWidget {
   const OrdersHeader({
     super.key,
@@ -26,8 +24,6 @@ class OrdersHeader extends StatelessWidget {
   final ValueChanged<String> onSearchChanged;
   final OrderStatus? filter;
   final ValueChanged<OrderStatus?> onFilterChanged;
-
-  /// Total exibido no chip selecionado (`Todos · 24`).
   final int? selectedCount;
 
   @override

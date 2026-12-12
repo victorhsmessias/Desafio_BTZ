@@ -11,7 +11,6 @@ import 'package:pedidos_em_campo/core/network/auth_interceptor.dart';
 import 'package:pedidos_em_campo/core/network/dio_provider.dart';
 import 'package:pedidos_em_campo/core/storage/auth_token_store.dart';
 
-/// Adapter sem rede: grava as requisições e responde com [status].
 class _Adapter implements HttpClientAdapter {
   _Adapter(this.status);
 

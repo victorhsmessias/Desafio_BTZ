@@ -1,6 +1,5 @@
 import '../../domain/auth_user.dart';
 
-/// Conversão do `CandidateUserResource` da API.
 abstract final class AuthUserDto {
   static AuthUser fromJson(Map<String, dynamic> json) => AuthUser(
     uuid: json['uuid'] as String,

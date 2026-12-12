@@ -10,24 +10,27 @@ import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_typography.dart';
 import '../../../app/widgets/minute_ticker.dart';
 import '../../../app/widgets/notice_banner.dart';
+import '../../../app/widgets/offline_bar.dart';
+import '../../../core/sync/connectivity.dart';
+import '../../../core/sync/sync_notifier.dart';
 import '../../../core/utils/formatters.dart';
 import '../../auth/domain/auth_user.dart';
 import '../../auth/presentation/api_key_problem_notifier.dart';
 import '../../auth/presentation/session_notifier.dart';
 import 'orders_list_entries.dart';
 import 'orders_list_notifier.dart';
+import 'pending_count_provider.dart';
 import 'widgets/list_state_view.dart';
 import 'widgets/load_more_footer.dart';
 import 'widgets/order_card.dart';
 import 'widgets/orders_header.dart';
 import 'widgets/orders_skeleton.dart';
+import 'widgets/sync_button.dart';
 import 'widgets/user_avatar_menu.dart';
 
-/// Home: lista de pedidos (R3), lida do SQLite.
 class OrdersPage extends ConsumerStatefulWidget {
   const OrdersPage({super.key});
 
-  /// Espaço no fim da lista para o FAB não cobrir o último card.
   static const _fabClearance = 96.0;
 
   @override
@@ -57,14 +60,67 @@ class _OrdersPageState extends ConsumerState<OrdersPage> {
   }
 
   Future<void> _logout() async {
+    final pending = ref.read(pendingCountProvider).value ?? 0;
+    if (pending > 0 && !await _confirmLogout(pending)) return;
+    if (!mounted) return;
     setState(() => _leaving = true);
     await ref.read(sessionProvider.notifier).logout();
     if (mounted) setState(() => _leaving = false);
   }
 
+  Future<bool> _confirmLogout(int pending) async {
+    final leave = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Sair com pedidos pendentes?'),
+        content: Text(
+          '${pending == 1 ? '1 pedido ainda não foi enviado' : '$pending pedidos ainda não foram enviados'}. '
+          'As mudanças ficam salvas neste aparelho e serão enviadas quando '
+          'você entrar de novo.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Sair mesmo assim'),
+          ),
+        ],
+      ),
+    );
+    return leave ?? false;
+  }
+
+  Future<void> _refresh() {
+    if (!ref.read(onlineProvider)) ref.read(onlineProvider.notifier).recheck();
+    return Future.wait([
+      ref.read(syncProvider.notifier).syncNow(),
+      _notifier.refresh(includeCatalog: true),
+    ]);
+  }
+
+  void _syncPressed() {
+    if (ref.read(onlineProvider)) {
+      unawaited(_refresh());
+      return;
+    }
+    ref.read(onlineProvider.notifier).recheck();
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Sem conexão. A sincronização começa sozinha quando a internet '
+            'voltar.',
+          ),
+        ),
+      );
+  }
+
   void _createOrder() => context.push(AppRoutes.newOrder);
 
-  /// Erro de refresh já avisado (o mesmo erro não gera dois snackbars).
   Object? _notifiedError;
 
   void _showRefreshFailed() {
@@ -88,9 +144,9 @@ class _OrdersPageState extends ConsumerState<OrdersPage> {
     final user = ref.watch(currentUserProvider);
     final state = ref.watch(ordersListProvider);
     final apiKeyProblem = ref.watch(apiKeyProblemProvider);
+    final online = ref.watch(onlineProvider);
+    final pending = ref.watch(pendingCountProvider).value ?? 0;
 
-    // Escuta o erro e a presença de pedidos juntos: a rede pode falhar antes
-    // de o banco responder, e o aviso só vale quando há pedidos salvos.
     ref.listen(
       ordersListProvider.select(
         (s) => (error: s.refreshError, hasOrders: s.orders.isNotEmpty),
@@ -98,12 +154,12 @@ class _OrdersPageState extends ConsumerState<OrdersPage> {
       (_, next) {
         final error = next.error;
         if (error == null) {
-          _notifiedError = null; // novo refresh: pode avisar de novo
+          _notifiedError = null;
           return;
         }
         if (!next.hasOrders || identical(error, _notifiedError)) return;
         _notifiedError = error;
-        _showRefreshFailed();
+        if (ref.read(onlineProvider)) _showRefreshFailed();
       },
     );
 
@@ -119,17 +175,29 @@ class _OrdersPageState extends ConsumerState<OrdersPage> {
         children: [
           OrdersHeader(
             title: user.isAdmin ? 'Pedidos' : 'Meus pedidos',
-            trailing: UserAvatarMenu(
-              user: user,
-              enabled: !_leaving,
-              onLogout: _logout,
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SyncButton(
+                  pending: pending,
+                  syncing: ref.watch(syncProvider),
+                  onPressed: _syncPressed,
+                ),
+                const SizedBox(width: AppSpacing.md),
+                UserAvatarMenu(
+                  user: user,
+                  enabled: !_leaving,
+                  onLogout: _logout,
+                ),
+              ],
             ),
             searchController: _search,
             onSearchChanged: _onSearchChanged,
             filter: state.filter,
             onFilterChanged: _notifier.setFilter,
-            selectedCount: state.total,
+            selectedCount: state.selectedCount,
           ),
+          if (!online) OfflineBar.orders(pending: pending),
           if (apiKeyProblem)
             const Padding(
               padding: EdgeInsets.fromLTRB(
@@ -144,7 +212,7 @@ class _OrdersPageState extends ConsumerState<OrdersPage> {
                 message: apiKeyProblemHint,
               ),
             ),
-          Expanded(child: _body(state, user)),
+          Expanded(child: _body(state, user, online: online)),
         ],
       ),
       floatingActionButton: showFab
@@ -157,15 +225,14 @@ class _OrdersPageState extends ConsumerState<OrdersPage> {
     );
   }
 
-  Widget _body(OrdersListState state, AuthUser user) {
+  Widget _body(OrdersListState state, AuthUser user, {required bool online}) {
     if (state.showSkeleton) return const OrdersSkeleton();
 
-    Future<void> onRefresh() => _notifier.refresh(includeCatalog: true);
     final palette = context.palette;
 
     if (state.showFullError) {
       return RefreshIndicator(
-        onRefresh: onRefresh,
+        onRefresh: _refresh,
         child: ScrollableCenter(
           child: ListStateView(
             icon: Icons.wifi_off_rounded,
@@ -186,7 +253,7 @@ class _OrdersPageState extends ConsumerState<OrdersPage> {
 
     if (state.showEmpty) {
       return RefreshIndicator(
-        onRefresh: onRefresh,
+        onRefresh: _refresh,
         child: ScrollableCenter(
           child: state.isFiltered
               ? ListStateView(
@@ -216,7 +283,7 @@ class _OrdersPageState extends ConsumerState<OrdersPage> {
       builder: (context, now) {
         final entries = groupOrdersByDay(state.orders, now);
         return RefreshIndicator(
-          onRefresh: onRefresh,
+          onRefresh: _refresh,
           child: ListView.builder(
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(
@@ -227,12 +294,15 @@ class _OrdersPageState extends ConsumerState<OrdersPage> {
             ),
             itemCount: entries.length + 1,
             itemBuilder: (context, index) {
-              if (index == entries.length) return _footer(state);
+              if (index == entries.length) {
+                return _footer(state, online: online);
+              }
               return switch (entries[index]) {
                 DayHeaderEntry(:final label, :final isFirst) => _DayHeader(
                   label: label,
                   updated: isFirst && state.lastUpdatedAt != null
-                      ? Formatters.elapsed(state.lastUpdatedAt!, now)
+                      ? '${online ? 'Atualizado' : 'Última sincronização'} '
+                            '${Formatters.elapsed(state.lastUpdatedAt!, now)}'
                       : null,
                 ),
                 OrderEntry(:final order) => Padding(
@@ -252,14 +322,10 @@ class _OrdersPageState extends ConsumerState<OrdersPage> {
     );
   }
 
-  /// Rodapé da lista. Construí-lo quer dizer que o fim da lista está perto
-  /// (o `ListView` só monta o que está na tela ou logo depois): é a hora de
-  /// pedir a próxima página. Também cobre a lista curta que não rola.
-  ///
-  /// Com busca ativa, a próxima página só vem quando o vendedor pede: com
-  /// poucos resultados o rodapé ficaria sempre visível e baixaria todas as
-  /// páginas em sequência.
-  Widget _footer(OrdersListState state) {
+  /// Montar o rodapé pede a próxima página. Com busca ativa o pedido é manual:
+  /// com poucos resultados ele ficaria sempre visível e baixaria tudo.
+  Widget _footer(OrdersListState state, {required bool online}) {
+    if (!online) return const _OfflineFooter();
     if (state.loadMoreError != null) {
       return LoadMoreFooter.error(
         failedPage: state.page + 1,
@@ -279,6 +345,23 @@ class _OrdersPageState extends ConsumerState<OrdersPage> {
     }
     return const SizedBox.shrink();
   }
+}
+
+class _OfflineFooter extends StatelessWidget {
+  const _OfflineFooter();
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(
+      horizontal: AppSpacing.lg,
+      vertical: AppSpacing.sm,
+    ),
+    child: Text(
+      'Mostrando os pedidos salvos no aparelho. Conecte-se para carregar mais.',
+      style: Theme.of(context).textTheme.caption,
+      textAlign: TextAlign.center,
+    ),
+  );
 }
 
 class _DayHeader extends StatelessWidget {
@@ -305,7 +388,15 @@ class _DayHeader extends StatelessWidget {
               child: Text(label.toUpperCase(), style: text.sectionLabel),
             ),
           ),
-          if (updated != null) Text('Atualizado $updated', style: text.caption),
+          if (updated != null)
+            Flexible(
+              flex: 3,
+              child: Text(
+                updated!,
+                style: text.caption,
+                textAlign: TextAlign.end,
+              ),
+            ),
         ],
       ),
     );

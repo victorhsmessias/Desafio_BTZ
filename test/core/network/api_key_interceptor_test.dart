@@ -7,7 +7,6 @@ import 'package:pedidos_em_campo/core/network/api_config.dart';
 import 'package:pedidos_em_campo/core/network/api_key_interceptor.dart';
 import 'package:pedidos_em_campo/core/network/dio_provider.dart';
 
-/// Adapter que não acessa a rede: guarda a requisição e responde 200.
 class _RecordingAdapter implements HttpClientAdapter {
   RequestOptions? last;
 

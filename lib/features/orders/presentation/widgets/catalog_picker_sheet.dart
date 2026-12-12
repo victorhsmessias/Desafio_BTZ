@@ -14,7 +14,6 @@ import '../../../catalog/presentation/product_unit_label.dart';
 import '../order_error_messages.dart';
 import 'list_state_view.dart';
 
-/// Abre a busca de clientes no catálogo em cache e devolve o escolhido.
 Future<Customer?> showCustomerPicker(
   BuildContext context, {
   String? selectedUuid,
@@ -36,8 +35,6 @@ Future<Customer?> showCustomerPicker(
   );
 }
 
-/// Abre a busca de produtos ativos no catálogo em cache e devolve o
-/// escolhido. [quantities] marca os que já estão no pedido.
 Future<Product?> showProductPicker(
   BuildContext context, {
   Map<String, int> quantities = const {},
@@ -67,8 +64,6 @@ Future<T?> _showPicker<T>(BuildContext context, Widget sheet) {
   );
 }
 
-/// Busca em uma lista do catálogo em cache, com os estados de carregando,
-/// erro e vazio. Tocar em um item fecha a folha devolvendo o item.
 class CatalogPickerSheet<T> extends ConsumerStatefulWidget {
   const CatalogPickerSheet({
     super.key,
@@ -98,7 +93,6 @@ class _CatalogPickerSheetState<T> extends ConsumerState<CatalogPickerSheet<T>> {
   final _search = TextEditingController();
   String _query = '';
 
-  /// Último resultado, para a lista não piscar enquanto a nova busca roda.
   List<T>? _last;
 
   bool _downloading = false;
@@ -269,8 +263,6 @@ class _ProductTile extends StatelessWidget {
   const _ProductTile({required this.product, this.quantity});
 
   final Product product;
-
-  /// Quantidade já no pedido, se houver.
   final int? quantity;
 
   @override

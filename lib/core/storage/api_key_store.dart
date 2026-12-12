@@ -3,11 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../network/api_config.dart';
 import 'secure_storage.dart';
 
-/// Guarda a API key no secure storage.
-///
-/// A chave vem só do `.env` (`--dart-define-from-file`). No primeiro uso ela é
-/// copiada para o secure storage e passa a ser lida de lá. Se o `.env` trouxer
-/// outra chave (a anterior venceu), a guardada é substituída.
 class ApiKeyStore {
   ApiKeyStore({required this._storage, required String envApiKey})
     : _envApiKey = envApiKey.trim();
@@ -18,7 +13,6 @@ class ApiKeyStore {
   String? _cached;
   Future<String?>? _loading;
 
-  /// Chave atual, ou `null` se não há chave no `.env` nem guardada.
   Future<String?> read() async {
     if (_cached != null) return _cached;
     return _loading ??= _load().whenComplete(() => _loading = null);
@@ -42,7 +36,6 @@ final apiKeyStoreProvider = Provider<ApiKeyStore>(
   ),
 );
 
-/// Fonte da API key usada pelo `ApiKeyInterceptor`: o secure storage.
 final apiKeyReaderProvider = Provider<ApiKeyReader>(
   (ref) => ref.watch(apiKeyStoreProvider).read,
 );

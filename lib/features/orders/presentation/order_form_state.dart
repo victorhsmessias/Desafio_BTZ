@@ -6,25 +6,8 @@ import '../domain/order.dart';
 import '../domain/order_input.dart';
 import '../domain/order_item.dart';
 
-/// Fase do formulário.
-enum OrderFormPhase {
-  /// Lendo o pedido do aparelho (edição).
-  loading,
+enum OrderFormPhase { loading, ready, saving, notEditable, loadError }
 
-  /// Pronto para editar.
-  ready,
-
-  /// Enviando para a API.
-  saving,
-
-  /// O pedido não é mais rascunho.
-  notEditable,
-
-  /// Não foi possível ler o pedido (ver [OrderFormState.loadError]).
-  loadError,
-}
-
-/// Item no formulário, com os dados do catálogo para exibir e estimar.
 @immutable
 class OrderFormLine {
   const OrderFormLine({
@@ -51,12 +34,8 @@ class OrderFormLine {
   final String name;
   final String? sku;
   final ProductUnit? unit;
-
-  /// Preço atual do catálogo em cache (o servidor recalcula ao salvar).
   final int unitPriceCents;
   final int quantity;
-
-  /// Produto inativo ou excluído do catálogo: não pode ir no pedido.
   final bool unavailable;
 
   int get totalCents => quantity * unitPriceCents;
@@ -94,7 +73,6 @@ class OrderFormLine {
   );
 }
 
-/// Erros de validação do formulário (locais ou do 422), por campo.
 @immutable
 class OrderFormErrors {
   const OrderFormErrors({
@@ -105,11 +83,7 @@ class OrderFormErrors {
   });
 
   final String? customer;
-
-  /// Erro da lista como um todo (vazia, acima do limite).
   final String? items;
-
-  /// Erro por item, pelo `productUuid`.
   final Map<String, String> lines;
   final String? notes;
 
@@ -133,7 +107,6 @@ class OrderFormErrors {
   );
 }
 
-/// Estado do formulário de criar ou editar pedido.
 @immutable
 class OrderFormState {
   const OrderFormState({
@@ -164,33 +137,17 @@ class OrderFormState {
   static const notesTooLong =
       'A observação pode ter no máximo ${Order.maxNotesLength} caracteres.';
 
-  /// `null` ao criar; o pedido editado ao editar.
   final String? localId;
   final OrderFormPhase phase;
-
-  /// `version` do pedido quando a edição começou (lock otimista). Vai no
-  /// `PUT` mesmo que o cache seja atualizado com o formulário aberto.
   final int? baseVersion;
   final OrderCustomer? customer;
-
-  /// `"Londrina, PR"`, quando o cliente está no catálogo em cache.
   final String? customerLocation;
   final List<OrderFormLine> lines;
   final String notes;
-
-  /// Mostra os erros locais só depois da primeira tentativa de salvar.
   final bool showErrors;
-
-  /// Há alterações não salvas.
   final bool dirty;
-
-  /// Erros por campo devolvidos pela API (422).
   final OrderFormErrors serverErrors;
-
-  /// Última falha ao salvar (mostrada em aviso no topo).
   final Object? submitError;
-
-  /// Falha ao ler o pedido para editar.
   final Object? loadError;
 
   bool get isEditing => localId != null;
@@ -200,13 +157,11 @@ class OrderFormState {
   int get totalCents => lines.fold(0, (sum, l) => sum + l.totalCents);
   int get unitCount => lines.fold(0, (sum, l) => sum + l.quantity);
 
-  /// Observação como vai para a API: sem espaços nas pontas; vazia → `null`.
   String? get normalizedNotes {
     final trimmed = notes.trim();
     return trimmed.isEmpty ? null : trimmed;
   }
 
-  /// Validação local (independe de [showErrors]).
   OrderFormErrors get validation {
     final lineErrors = <String, String>{};
     for (final line in lines) {
@@ -232,7 +187,6 @@ class OrderFormState {
     );
   }
 
-  /// Erros exibidos: os locais (depois de tentar salvar) e os do servidor.
   OrderFormErrors get visibleErrors {
     final local = showErrors ? validation : const OrderFormErrors();
     return OrderFormErrors(
@@ -243,7 +197,6 @@ class OrderFormState {
     );
   }
 
-  /// Dados para o repositório. Só chame com o formulário válido.
   OrderInput toInput() => OrderInput(
     customer: customer!,
     notes: normalizedNotes,
@@ -260,6 +213,7 @@ class OrderFormState {
 
   OrderFormState copyWith({
     OrderFormPhase? phase,
+    int? baseVersion,
     Object? customer = _unset,
     Object? customerLocation = _unset,
     List<OrderFormLine>? lines,
@@ -273,7 +227,7 @@ class OrderFormState {
     return OrderFormState(
       localId: localId,
       phase: phase ?? this.phase,
-      baseVersion: baseVersion,
+      baseVersion: baseVersion ?? this.baseVersion,
       customer: identical(customer, _unset)
           ? this.customer
           : customer as OrderCustomer?,
@@ -325,7 +279,6 @@ class OrderFormState {
   );
 }
 
-/// `"Londrina, PR"` a partir do cliente do catálogo.
 String? customerLocationOf(Customer customer) {
   if (customer.city.isEmpty) return null;
   return customer.state.isEmpty

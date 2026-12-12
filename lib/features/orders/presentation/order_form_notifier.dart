@@ -11,12 +11,9 @@ import '../domain/order.dart';
 import '../domain/order_detail.dart';
 import '../domain/order_failures.dart';
 import '../domain/order_item.dart';
+import 'order_detail_notifier.dart';
 import 'order_form_state.dart';
 
-/// Formulário de pedido: novo (`localId == null`) ou edição de um rascunho.
-///
-/// Lê o pedido e o catálogo do SQLite e salva pelo `OrdersRepository`; não
-/// sabe se a gravação vai à API (fase 4) ou à fila (fase 5).
 class OrderFormNotifier extends Notifier<OrderFormState> {
   OrderFormNotifier(this.localId);
 
@@ -29,12 +26,25 @@ class OrderFormNotifier extends Notifier<OrderFormState> {
     if (id == null) {
       return const OrderFormState(localId: null, phase: OrderFormPhase.ready);
     }
+    ref.listen(
+      orderDetailProvider(id),
+      (previous, next) =>
+          _followOwnSync(previous?.value?.order, next.value?.order),
+    );
     unawaited(_load(id));
     return OrderFormState(localId: id, phase: OrderFormPhase.loading);
   }
 
-  // ---------------------------------------------------------------------------
-  // Cliente
+  /// O envio deste aparelho pode trocar a `version` com o formulário aberto.
+  /// Manter a antiga daria um 409 contra a própria mudança.
+  void _followOwnSync(Order? before, Order? now) {
+    final version = now?.version;
+    if (before == null || !before.isPending || version == null) return;
+    if (version == before.version || state.baseVersion != before.version) {
+      return;
+    }
+    state = state.copyWith(baseVersion: version);
+  }
 
   void selectCustomer(Customer customer) {
     if (!_isEditable) return;
@@ -50,13 +60,6 @@ class OrderFormNotifier extends Notifier<OrderFormState> {
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // Itens
-
-  /// Adiciona [product] com quantidade 1, ou soma 1 se ele já está no pedido.
-  ///
-  /// Devolve `false` sem mudar nada se o produto está inativo ou se o pedido
-  /// já tem o máximo de itens.
   bool addProduct(Product product) {
     if (!_isEditable || !product.active) return false;
     final lines = state.lines;
@@ -73,7 +76,6 @@ class OrderFormNotifier extends Notifier<OrderFormState> {
     return true;
   }
 
-  /// Troca a quantidade, limitada a 1..9999.
   void setQuantity(String productUuid, int quantity) {
     if (!_isEditable) return;
     final clamped = quantity.clamp(
@@ -95,7 +97,6 @@ class OrderFormNotifier extends Notifier<OrderFormState> {
 
   void increment(String productUuid) => _step(productUuid, 1);
 
-  /// Tira 1, sem passar de 1 (para remover, use [removeLine]).
   void decrement(String productUuid) => _step(productUuid, -1);
 
   void _step(String productUuid, int delta) {
@@ -103,7 +104,6 @@ class OrderFormNotifier extends Notifier<OrderFormState> {
     if (line != null) setQuantity(productUuid, line.quantity + delta);
   }
 
-  /// Remove o item e devolve a posição e o item, para "Desfazer".
   (int, OrderFormLine)? removeLine(String productUuid) {
     if (!_isEditable) return null;
     final lines = state.lines;
@@ -118,7 +118,6 @@ class OrderFormNotifier extends Notifier<OrderFormState> {
     return (index, removed);
   }
 
-  /// Desfaz o [removeLine].
   void restoreLine(int index, OrderFormLine line) {
     if (!_isEditable || _line(line.productUuid) != null || !state.canAddMore) {
       return;
@@ -127,9 +126,6 @@ class OrderFormNotifier extends Notifier<OrderFormState> {
     lines.insert(index.clamp(0, lines.length), line);
     state = state.copyWith(lines: lines, dirty: true);
   }
-
-  // ---------------------------------------------------------------------------
-  // Observação
 
   void setNotes(String notes) {
     if (!_isEditable || notes == state.notes) return;
@@ -140,11 +136,6 @@ class OrderFormNotifier extends Notifier<OrderFormState> {
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // Salvar
-
-  /// Valida e salva. Devolve o `localId` do pedido salvo, ou `null` com os
-  /// erros no estado ([OrderFormState.visibleErrors] e `submitError`).
   Future<String?> submit() async {
     final current = state;
     if (current.phase != OrderFormPhase.ready) return null;
@@ -152,8 +143,8 @@ class OrderFormNotifier extends Notifier<OrderFormState> {
       state = current.copyWith(showErrors: true, submitError: null);
       return null;
     }
-    final owner = ref.read(currentUserProvider)?.uuid;
-    if (owner == null) return null;
+    final user = ref.read(currentUserProvider);
+    if (user == null) return null;
 
     state = current.copyWith(
       phase: OrderFormPhase.saving,
@@ -167,13 +158,17 @@ class OrderFormNotifier extends Notifier<OrderFormState> {
       final id = localId;
       final String savedId;
       if (id == null) {
-        savedId = await repository.createOrder(ownerUuid: owner, input: input);
+        savedId = await repository.createOrder(
+          ownerUuid: user.uuid,
+          input: input,
+          seller: OrderSeller(uuid: user.uuid, name: user.name),
+        );
       } else {
         await repository.updateOrder(
-          ownerUuid: owner,
+          ownerUuid: user.uuid,
           localId: id,
           input: input,
-          baseVersion: current.baseVersion,
+          baseVersion: state.baseVersion,
         );
         savedId = id;
       }
@@ -183,15 +178,7 @@ class OrderFormNotifier extends Notifier<OrderFormState> {
       return savedId;
     } on OrderValidationException catch (error) {
       _failed(error, serverErrors: _fromServer(error, current.lines));
-    } on OrderConflictException catch (error) {
-      _failed(
-        error,
-        phase: error.kind == OrderConflictKind.statusNotAllowed
-            ? OrderFormPhase.notEditable
-            : OrderFormPhase.ready,
-      );
     } on OrderNotFoundException catch (error) {
-      // Excluído no servidor: o pedido já saiu do aparelho.
       if (ref.mounted) {
         state = state.copyWith(
           phase: OrderFormPhase.loadError,
@@ -211,16 +198,12 @@ class OrderFormNotifier extends Notifier<OrderFormState> {
     return null;
   }
 
-  /// Lê de novo o pedido do aparelho (depois de um 409 ou de falha ao abrir),
-  /// descartando as alterações do formulário.
   Future<void> reload() async {
     final id = localId;
     if (id == null) return;
     state = OrderFormState(localId: id, phase: OrderFormPhase.loading);
     await _load(id);
   }
-
-  // ---------------------------------------------------------------------------
 
   bool get _isEditable => state.phase == OrderFormPhase.ready;
 
@@ -244,7 +227,6 @@ class OrderFormNotifier extends Notifier<OrderFormState> {
     );
   }
 
-  /// Erros do 422 por campo; os dos itens vêm pelo índice da lista enviada.
   static OrderFormErrors _fromServer(
     OrderValidationException error,
     List<OrderFormLine> sent,
@@ -311,7 +293,12 @@ class OrderFormNotifier extends Notifier<OrderFormState> {
       );
       final catalogLoaded = await catalog.hasProducts();
       final customer = await catalog.getCustomer(order.customer.uuid);
+      // Um envio pode ter terminado durante as leituras acima.
+      final latest = await read();
       if (!ref.mounted) return;
+      if (latest?.order.version != order.version) {
+        return await _load(id);
+      }
       state = OrderFormState(
         localId: id,
         phase: OrderFormPhase.ready,
@@ -332,11 +319,6 @@ class OrderFormNotifier extends Notifier<OrderFormState> {
     }
   }
 
-  /// Item do pedido em cache → item do formulário, com o preço atual do
-  /// catálogo (o `PUT` recalcula) ou o gravado, se o produto não está lá.
-  ///
-  /// Produto fora do cache só conta como excluído se o catálogo já foi
-  /// baixado; sem catálogo, quem decide é o servidor (422).
   static OrderFormLine _lineFromItem(
     OrderItem item,
     Product? product,
@@ -353,8 +335,6 @@ class OrderFormNotifier extends Notifier<OrderFormState> {
     );
   }
 
-  /// Atualiza o catálogo se estiver velho. Falha não bloqueia o formulário:
-  /// os seletores mostram o que houver em cache.
   Future<void> _refreshCatalog() async {
     try {
       await ref.read(catalogRepositoryProvider).refreshIfStale();

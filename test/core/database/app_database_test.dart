@@ -40,8 +40,8 @@ void main() {
         position: position,
       );
 
-  test('schema v1', () {
-    expect(db.schemaVersion, 1);
+  test('schema v2', () {
+    expect(db.schemaVersion, 2);
   });
 
   test('grava e lê pedido com itens, dinheiro em centavos', () async {

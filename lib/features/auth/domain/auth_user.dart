@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart' show immutable;
 
-/// Perfil do usuário: admin vê todos os pedidos e pode faturar.
 enum UserRole {
   admin,
   seller;
@@ -12,7 +11,6 @@ enum UserRole {
   );
 }
 
-/// Usuário logado (vendedor ou administrador).
 @immutable
 class AuthUser {
   const AuthUser({

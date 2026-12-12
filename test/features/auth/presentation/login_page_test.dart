@@ -65,14 +65,13 @@ void main() {
 
     expect(find.text('Pedidos em Campo'), findsOneWidget);
     expect(find.text('Força de vendas'), findsOneWidget);
-    expect(find.text('Entrar'), findsNWidgets(2)); // título e botão
+    expect(find.text('Entrar'), findsNWidgets(2));
     expect(
       find.text('Acesse com o e-mail e a senha da sua conta.'),
       findsOneWidget,
     );
     expect(find.text('Lembrar meu e-mail'), findsOneWidget);
     expect(find.text('Esqueceu a senha?'), findsOneWidget);
-    // Sem sessão anterior não há aviso de sessão expirada.
     expect(find.text('Sessão expirada'), findsNothing);
   });
 
@@ -134,7 +133,6 @@ void main() {
     expect(find.text('E-mail ou senha incorretos.'), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
 
-    // Voltar a digitar limpa o erro.
     await tester.enterText(field('Senha'), 'outra123');
     await tester.pump();
     expect(find.text('E-mail ou senha incorretos.'), findsNothing);

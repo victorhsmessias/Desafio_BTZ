@@ -1,14 +1,8 @@
-/// Conversão de dinheiro entre o texto da API (`"18.90"`) e centavos (`int`).
-///
-/// Sem `double` no caminho: a conversão é feita sobre o texto, para não
-/// acumular erro de ponto flutuante.
+/// Converte sobre o texto, sem passar por `double`, para não acumular erro de
+/// ponto flutuante.
 abstract final class Money {
   static final _pattern = RegExp(r'^(-)?(\d+)(?:\.(\d{1,2}))?$');
 
-  /// `"18.90"` → `1890`, `"10"` → `1000`, `"1234.5"` → `123450`.
-  ///
-  /// Aceita também números (`18.9`) vindos de JSON, convertidos pelo texto.
-  /// Lança [FormatException] para entradas inválidas ou com mais de 2 casas.
   static int parseCents(Object? value) {
     final text = switch (value) {
       String s => s.trim(),
@@ -27,7 +21,6 @@ abstract final class Money {
     return negative ? -cents : cents;
   }
 
-  /// `1890` → `"18.90"` (formato aceito pela API).
   static String toApi(int cents) {
     final sign = cents < 0 ? '-' : '';
     final abs = cents.abs();
@@ -41,7 +34,6 @@ abstract final class Money {
       throw FormatException('Valor monetário inválido', value);
     }
     final fixed = value.toStringAsFixed(2);
-    // Garante que não havia mais de 2 casas significativas.
     if ((double.parse(fixed) - value).abs() > 1e-9) {
       throw FormatException('Valor monetário com mais de 2 casas', value);
     }

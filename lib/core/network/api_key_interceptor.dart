@@ -2,10 +2,6 @@ import 'package:dio/dio.dart';
 
 import 'api_config.dart';
 
-/// Injeta o header `X-Api-Key` em todas as requisições.
-///
-/// Sem chave configurada, a requisição segue sem o header e a API responde
-/// 401 (E16), tratado na fase 2.
 class ApiKeyInterceptor extends Interceptor {
   ApiKeyInterceptor(this._readApiKey);
 

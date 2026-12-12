@@ -113,6 +113,7 @@ A v1 é o cache de consulta; a v2 adiciona a escrita offline. A migration `from1
 | 409 E35 | Baixa o pedido do servidor, guarda o snapshot | Conflito |
 | 409 E34 | Igual, mas "manter a minha" vira "salvar como novo rascunho" | Conflito |
 | 404 E33 | Pedido excluído no servidor: descartar ou recriar | Conflito |
+| 404 E33 no `DELETE` | O pedido já não existe: conta como sucesso | Removido do aparelho |
 | 422 E12 | Mostra os erros por campo e abre a edição | Conflito |
 | 403 E36 | Descarta a ação e avisa | Estado do servidor |
 | 429, 5xx, timeout | Backoff exponencial (2 s, 4 s, 8 s… até 5 min) | Pendente |

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pedidos_em_campo/core/network/api_exception.dart';
@@ -207,6 +209,20 @@ void main() {
       expect(error.message, 'falhou');
       expect(error.statusCode, isNull);
       expect(error.isRetryable, isFalse);
+    }
+  });
+
+  test('conexão que cai no meio (o Dio não reconhece) é falha de rede', () {
+    for (final cause in const [
+      SocketException('Connection reset by peer'),
+      HttpException('Software caused connection abort'),
+      HandshakeException('Connection terminated during handshake'),
+    ]) {
+      final error = ApiException.fromDioException(
+        DioException(requestOptions: request, error: cause),
+      );
+      expect(error.kind, ApiErrorKind.network, reason: '$cause');
+      expect(error.isRetryable, isTrue);
     }
   });
 

@@ -13,9 +13,6 @@ import '../domain/login_failure.dart';
 import 'auth_api.dart';
 import 'models/auth_user_dto.dart';
 
-/// Login, sessão guardada e logout.
-///
-/// Nunca toca no banco nem na fila: perder a sessão apaga só o token.
 class AuthRepository {
   AuthRepository({
     required this._api,
@@ -29,9 +26,6 @@ class AuthRepository {
   final Clock _clock;
   final ApiKeyReader _readApiKey;
 
-  /// Faz o login e guarda token, `expires_at` e usuário.
-  ///
-  /// Lança [LoginFailure].
   Future<AuthSession> login({
     required String email,
     required String password,
@@ -58,9 +52,6 @@ class AuthRepository {
     return AuthSession(user: response.user, expiresAt: response.expiresAt);
   }
 
-  /// Sessão guardada no aparelho, sem chamar a API (funciona offline).
-  ///
-  /// Token vencido pelo relógio é apagado e a sessão volta como expirada.
   Future<RestoredSession> restore() async {
     final user = await _readUser();
     final token = await _store.readToken();
@@ -78,10 +69,6 @@ class AuthRepository {
     );
   }
 
-  /// Confere a sessão com `GET /auth/me` e atualiza o usuário guardado.
-  ///
-  /// Devolve `null` se não deu para confirmar (offline, erro). O 401 (E29)
-  /// já é avisado pelo interceptor; aqui ele só não atualiza nada.
   Future<AuthUser?> validateRemote() async {
     try {
       final user = await _api.me();
@@ -92,7 +79,6 @@ class AuthRepository {
     }
   }
 
-  /// Sai: avisa a API se der (ignora offline e 401) e apaga a sessão local.
   Future<void> logout() async {
     final token = await _store.readToken();
     if (token != null && !token.isExpiredAt(_clock())) {
@@ -106,7 +92,6 @@ class AuthRepository {
     await _store.clearUser();
   }
 
-  /// Apaga só o token (401 E29 / token vencido). Usuário, banco e fila ficam.
   Future<void> clearToken() => _store.clearToken();
 
   Future<String?> rememberedEmail() => _store.readRememberedEmail();
@@ -124,7 +109,7 @@ class AuthRepository {
   Future<LoginFailure> _loginFailureFrom(ApiException error) async {
     if (error.isUnauthorized) {
       // 401 no login é E16 (chave) ou E27 (credenciais). A rota só de chave
-      // desempata: se ela também recusa, o problema é a chave.
+      // desempata.
       try {
         await _api.checkApiKey();
       } on ApiException catch (probe) {

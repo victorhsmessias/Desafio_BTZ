@@ -1,9 +1,15 @@
+import 'dart:async';
+
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:pedidos_em_campo/core/database/app_database.dart';
 import 'package:pedidos_em_campo/core/network/api_exception.dart';
+import 'package:pedidos_em_campo/core/sync/sync_queue_dao.dart';
+import 'package:pedidos_em_campo/core/sync/sync_status.dart';
 import 'package:pedidos_em_campo/features/orders/data/models/order_dto.dart';
+import 'package:pedidos_em_campo/features/orders/data/models/order_sync_payload.dart';
 import 'package:pedidos_em_campo/features/orders/data/orders_api.dart';
 import 'package:pedidos_em_campo/features/orders/data/orders_repository.dart';
 import 'package:pedidos_em_campo/features/orders/domain/order.dart';
@@ -12,71 +18,72 @@ import 'package:pedidos_em_campo/features/orders/domain/order_input.dart';
 import 'package:pedidos_em_campo/features/orders/domain/order_status.dart';
 
 import '../../../helpers/order_fixtures.dart';
+import '../../../helpers/sync_test_setup.dart';
 
 class _MockOrdersApi extends Mock implements OrdersApi {}
 
 const _owner = 'user-1';
 
-const _input = OrderInput(
-  customer: OrderCustomer(
-    uuid: 'cust-1',
-    name: 'Cliente 1 Ltda',
-    document: '11.222.333/0001-01',
-  ),
-  notes: 'Entregar pela manhã',
-  items: [
-    OrderLineInput(
-      productUuid: 'prod-1',
-      productName: 'Café Torrado 500g',
-      quantity: 12,
-      unitPriceCents: 1890,
-    ),
-  ],
-);
-
-ApiException _http(int status, {Map<String, List<String>>? fields}) =>
-    ApiException(
-      kind: ApiErrorKind.http,
-      statusCode: status,
-      message: 'Erro $status',
-      fieldErrors: fields ?? const {},
+OrderInput _input({int quantity = 12, String notes = 'Entregar pela manhã'}) =>
+    OrderInput(
+      customer: const OrderCustomer(
+        uuid: 'cust-1',
+        name: 'Cliente 1 Ltda',
+        document: '11.222.333/0001-01',
+      ),
+      notes: notes,
+      items: [
+        OrderLineInput(
+          productUuid: 'prod-1',
+          productName: 'Café Torrado 500g',
+          quantity: quantity,
+          unitPriceCents: 1890,
+        ),
+      ],
     );
-
-const _network = ApiException(kind: ApiErrorKind.network);
 
 void main() {
   late AppDatabase db;
   late _MockOrdersApi api;
   late OrdersRepository repository;
+  late SyncQueueDao queue;
+  late int enqueued;
 
-  setUpAll(() {
-    registerFallbackValue(OrderStatus.draft);
-    registerFallbackValue(_input);
-  });
+  setUpAll(() => registerFallbackValue(OrderStatus.draft));
 
   setUp(() {
     db = AppDatabase(NativeDatabase.memory());
     api = _MockOrdersApi();
-    repository = OrdersRepository(api: api, db: db, newId: sequentialIds());
+    queue = SyncQueueDao(db);
+    enqueued = 0;
+    repository = ordersRepository(
+      api: api,
+      db: db,
+      onEnqueued: () => enqueued++,
+    );
   });
   tearDown(() => db.close());
 
-  /// Grava [dto] no banco como se tivesse vindo da lista e do detalhe.
-  Future<String> seed(OrderDto dto) async {
-    when(
-      () => api.list(
-        page: any(named: 'page'),
-        perPage: any(named: 'perPage'),
-        status: any(named: 'status'),
-      ),
-    ).thenAnswer((_) async => pageOf([dto]));
-    await repository.fetchPage(ownerUuid: _owner, page: 1);
-    final localId = (await db.select(db.orders).getSingle()).localId;
+  void answerList(List<OrderDto> items) => when(
+    () => api.list(
+      page: any(named: 'page'),
+      perPage: any(named: 'perPage'),
+      status: any(named: 'status'),
+    ),
+  ).thenAnswer((_) async => pageOf(items));
+
+  Future<String> seed(OrderDto dto, {String owner = _owner}) async {
+    answerList([dto]);
+    await repository.fetchPage(ownerUuid: owner, page: 1);
+    final row = await (db.select(
+      db.orders,
+    )..where((o) => o.ownerUserUuid.equals(owner))).getSingle();
     if (dto.items != null) {
       when(() => api.get(dto.uuid)).thenAnswer((_) async => dto);
-      await repository.fetchDetail(ownerUuid: _owner, localId: localId);
+      await repository.fetchDetail(ownerUuid: owner, localId: row.localId);
     }
-    return localId;
+    clearInteractions(api);
+    return row.localId;
   }
 
   Future<OrderRow?> row(String localId) => (db.select(
@@ -87,138 +94,134 @@ void main() {
     db.orderItems,
   )..where((i) => i.orderLocalId.equals(localId))).get();
 
-  group('createOrder', () {
-    test(
-      'cria na API, grava com server_uuid e itens e devolve o local_id',
-      () async {
-        when(() => api.create(any())).thenAnswer(
-          (_) async => orderDto(1, items: [coffee], totalCents: 22680),
-        );
+  Future<List<(SyncOperation, int?)>> ops(String localId) async => [
+    for (final item in await queue.forOrder(localId))
+      (item.operation, OrderSyncPayload.decode(item.payloadJson).version),
+  ];
 
-        final localId = await repository.createOrder(
-          ownerUuid: _owner,
-          input: _input,
-        );
+  Future<List<Order>> visible() =>
+      repository.watchOrders(ownerUuid: _owner).first;
 
-        expect(localId, 'local-1');
-        final saved = (await row(localId))!;
-        expect(saved.serverUuid, 'srv-1');
-        expect(saved.ownerUserUuid, _owner);
-        expect(saved.status, OrderStatus.draft);
-        expect(saved.totalCents, 22680);
-        expect(saved.version, 1);
-        expect(saved.itemsLoaded, isTrue);
-        expect(await items(localId), hasLength(1));
-        verify(() => api.create(_input)).called(1);
-      },
-    );
+  Future<String> create([OrderInput? input]) => repository.createOrder(
+    ownerUuid: _owner,
+    input: input ?? _input(),
+    seller: const OrderSeller(uuid: _owner, name: 'Bia Vendedora'),
+  );
 
-    test(
-      '422 vira erro por campo, com o índice do item, e não grava',
-      () async {
-        when(() => api.create(any())).thenThrow(
-          _http(
-            422,
-            fields: {
-              'customer_uuid': ['Cliente inválido.'],
-              'items.0.product_uuid': ['Produto inativo.'],
-              'notes': ['Observação longa demais.'],
-            },
-          ),
-        );
-
-        final error = await repository
-            .createOrder(ownerUuid: _owner, input: _input)
-            .then<Object?>((_) => null, onError: (Object e) => e);
-
-        expect(error, isA<OrderValidationException>());
-        final validation = error! as OrderValidationException;
-        expect(validation.customer, ['Cliente inválido.']);
-        expect(validation.items, {
-          0: ['Produto inativo.'],
-        });
-        expect(validation.notes, ['Observação longa demais.']);
-        expect(await db.select(db.orders).get(), isEmpty);
-      },
-    );
-
-    test('429 sai como ApiException de limite, sem gravar', () async {
-      when(() => api.create(any())).thenThrow(_http(429));
-
-      await expectLater(
-        repository.createOrder(ownerUuid: _owner, input: _input),
-        throwsA(
-          isA<ApiException>().having((e) => e.isRateLimited, 'limite', true),
-        ),
+  Future<void> edit(String localId, OrderInput input, {int? baseVersion}) =>
+      repository.updateOrder(
+        ownerUuid: _owner,
+        localId: localId,
+        input: input,
+        baseVersion: baseVersion,
       );
-      expect(await db.select(db.orders).get(), isEmpty);
+
+  Future<void> send(String localId) => repository.changeStatus(
+    ownerUuid: _owner,
+    localId: localId,
+    target: OrderStatus.sent,
+  );
+
+  group('criar', () {
+    test('grava pendente com itens e total estimado, enfileira o create e não '
+        'chama a API', () async {
+      final localId = await create();
+
+      final saved = (await row(localId))!;
+      expect(saved.serverUuid, isNull);
+      expect(saved.version, isNull);
+      expect(saved.ownerUserUuid, _owner);
+      expect(saved.sellerName, 'Bia Vendedora');
+      expect(saved.status, OrderStatus.draft);
+      expect(saved.syncStatus, SyncStatus.pending);
+      expect(saved.totalCents, 22680);
+      expect(saved.createdAt.isAtSameMomentAs(fixtureBase), isTrue);
+      expect(saved.itemsLoaded, isTrue);
+      expect((await items(localId)).single.position, 1);
+
+      final queued = (await queue.forUser(_owner)).single;
+      expect(queued.orderLocalId, localId);
+      expect(queued.operation, SyncOperation.create);
+      expect(queued.attempts, 0);
+      expect(OrderSyncPayload.decode(queued.payloadJson).input, _input());
+      expect(enqueued, 1);
+      verifyZeroInteractions(api);
+    });
+
+    test('a operação é gravada com o texto da especificação', () async {
+      final localId = await create();
+      await send(localId);
+
+      final raw = await db
+          .customSelect('SELECT operation FROM sync_queue ORDER BY id')
+          .map((r) => r.read<String>('operation'))
+          .get();
+      expect(raw, ['create', 'change_status']);
     });
   });
 
-  group('updateOrder', () {
-    test('envia a version em cache e grava a resposta', () async {
-      final localId = await seed(orderDto(1, version: 3, items: [coffee]));
-      when(() => api.update(any(), any(), version: any(named: 'version')))
-          .thenAnswer(
-            (_) async => orderDto(1, version: 4, items: [coffee, sugar]),
-          );
+  group('editar', () {
+    test('pedido que ainda não subiu: junta tudo no create', () async {
+      final localId = await create();
+      await edit(localId, _input(quantity: 2));
+      await edit(localId, _input(quantity: 5, notes: 'Última'));
 
-      await repository.updateOrder(
-        ownerUuid: _owner,
-        localId: localId,
-        input: _input,
+      final queued = (await queue.forOrder(localId)).single;
+      expect(queued.operation, SyncOperation.create);
+      expect(
+        OrderSyncPayload.decode(queued.payloadJson).input,
+        _input(quantity: 5, notes: 'Última'),
       );
-
-      verify(() => api.update('srv-1', _input, version: 3)).called(1);
       final saved = (await row(localId))!;
-      expect(saved.version, 4);
-      expect(await items(localId), hasLength(2));
+      expect(saved.notes, 'Última');
+      expect(saved.totalCents, 5 * 1890);
+      expect((await items(localId)).single.quantity, 5);
     });
 
-    test('com baseVersion, envia a versão da edição e não a do cache '
-        '(o 409 não vira "manter a minha" silencioso)', () async {
+    test('pedido do servidor: só o último update vale, com a versão em que a '
+        'primeira edição se baseou', () async {
       final localId = await seed(orderDto(1, version: 3, items: [coffee]));
-      when(() => api.update(any(), any(), version: any(named: 'version')))
-          .thenThrow(_http(409));
-      when(() => api.get('srv-1'))
-          .thenAnswer((_) async => orderDto(1, version: 4, items: [coffee]));
+      await edit(localId, _input(quantity: 2), baseVersion: 3);
+      await edit(localId, _input(quantity: 7), baseVersion: 3);
 
-      // Primeira tentativa: 409 e o cache passa para a versão 4.
-      await expectLater(
-        repository.updateOrder(
-          ownerUuid: _owner,
-          localId: localId,
-          input: _input,
-          baseVersion: 3,
-        ),
-        throwsA(isA<OrderConflictException>()),
-      );
-      expect((await row(localId))!.version, 4);
-
-      // Salvar de novo a mesma edição continua mandando a versão 3.
-      await expectLater(
-        repository.updateOrder(
-          ownerUuid: _owner,
-          localId: localId,
-          input: _input,
-          baseVersion: 3,
-        ),
-        throwsA(isA<OrderConflictException>()),
-      );
-      verify(() => api.update('srv-1', _input, version: 3)).called(2);
+      final queued = (await queue.forOrder(localId)).single;
+      final payload = OrderSyncPayload.decode(queued.payloadJson);
+      expect(queued.operation, SyncOperation.update);
+      expect(payload.version, 3);
+      expect(payload.input, _input(quantity: 7));
+      expect((await row(localId))!.syncStatus, SyncStatus.pending);
+      verifyZeroInteractions(api);
     });
 
-    test('pedido que não é rascunho não chama a API', () async {
+    test('manda a versão de quando a edição abriu, não a do banco', () async {
+      final localId = await seed(orderDto(1, version: 4, items: [coffee]));
+      await edit(localId, _input(), baseVersion: 3);
+
+      expect(await ops(localId), [(SyncOperation.update, 3)]);
+    });
+
+    test('editar libera um pedido parado por erro', () async {
+      final localId = await create();
+      final queued = (await queue.forOrder(localId)).single;
+      await queue.markAttempt(queued);
+      await queue.recordFailure(queued.id, error: 'Produto inativo.');
+      expect((await queue.byId(queued.id))!.isStopped, isTrue);
+
+      await edit(localId, _input(quantity: 1));
+
+      final released = (await queue.byId(queued.id))!;
+      expect(released.isStopped, isFalse);
+      expect(released.attempts, 0);
+      expect((await row(localId))!.lastError, isNull);
+    });
+
+    test('pedido enviado não é editável e nada muda', () async {
       final localId = await seed(
         orderDto(1, status: OrderStatus.sent, items: [coffee]),
       );
 
       await expectLater(
-        repository.updateOrder(
-          ownerUuid: _owner,
-          localId: localId,
-          input: _input,
-        ),
+        edit(localId, _input()),
         throwsA(
           isA<OrderNotEditableException>().having(
             (e) => e.itemsMissing,
@@ -227,20 +230,16 @@ void main() {
           ),
         ),
       );
-      verifyNever(
-        () => api.update(any(), any(), version: any(named: 'version')),
-      );
+      expect(await ops(localId), isEmpty);
+      expect((await row(localId))!.syncStatus, SyncStatus.synced);
+      expect(enqueued, 0);
     });
 
-    test('rascunho sem os itens em cache não chama a API', () async {
+    test('rascunho sem os itens no aparelho não é editável', () async {
       final localId = await seed(orderDto(1));
 
       await expectLater(
-        repository.updateOrder(
-          ownerUuid: _owner,
-          localId: localId,
-          input: _input,
-        ),
+        edit(localId, _input()),
         throwsA(
           isA<OrderNotEditableException>().having(
             (e) => e.itemsMissing,
@@ -249,188 +248,59 @@ void main() {
           ),
         ),
       );
-      verifyNever(
-        () => api.update(any(), any(), version: any(named: 'version')),
-      );
-    });
-
-    test('409 com o pedido ainda em rascunho: versão desatualizada (E35), '
-        'grava a versão do servidor', () async {
-      final localId = await seed(orderDto(1, items: [coffee]));
-      when(() => api.update(any(), any(), version: any(named: 'version')))
-          .thenThrow(_http(409));
-      when(() => api.get('srv-1')).thenAnswer(
-        (_) async => orderDto(1, version: 2, items: [sugar], totalCents: 4392),
-      );
-
-      await expectLater(
-        repository.updateOrder(
-          ownerUuid: _owner,
-          localId: localId,
-          input: _input,
-        ),
-        throwsA(
-          isA<OrderConflictException>().having(
-            (e) => e.kind,
-            'kind',
-            OrderConflictKind.staleVersion,
-          ),
-        ),
-      );
-      final saved = (await row(localId))!;
-      expect(saved.version, 2);
-      expect(saved.totalCents, 4392);
-      expect((await items(localId)).single.productUuid, sugar.productUuid);
-    });
-
-    test('409 com o pedido já enviado: status não permite (E34)', () async {
-      final localId = await seed(orderDto(1, items: [coffee]));
-      when(() => api.update(any(), any(), version: any(named: 'version')))
-          .thenThrow(_http(409));
-      when(() => api.get('srv-1')).thenAnswer(
-        (_) async =>
-            orderDto(1, status: OrderStatus.sent, version: 2, items: [coffee]),
-      );
-
-      await expectLater(
-        repository.updateOrder(
-          ownerUuid: _owner,
-          localId: localId,
-          input: _input,
-        ),
-        throwsA(
-          isA<OrderConflictException>().having(
-            (e) => e.kind,
-            'kind',
-            OrderConflictKind.statusNotAllowed,
-          ),
-        ),
-      );
-      expect((await row(localId))!.status, OrderStatus.sent);
-    });
-
-    test(
-      '409 sem conseguir reler o pedido fica como versão desatualizada',
-      () async {
-        final localId = await seed(orderDto(1, items: [coffee]));
-        when(() => api.update(any(), any(), version: any(named: 'version')))
-            .thenThrow(_http(409));
-        when(() => api.get('srv-1')).thenThrow(_network);
-
-        await expectLater(
-          repository.updateOrder(
-            ownerUuid: _owner,
-            localId: localId,
-            input: _input,
-          ),
-          throwsA(
-            isA<OrderConflictException>()
-                .having((e) => e.kind, 'kind', OrderConflictKind.staleVersion)
-                .having((e) => e.reloaded, 'reloaded', isFalse),
-          ),
-        );
-        expect((await row(localId))!.version, 1);
-      },
-    );
-
-    test('422 vira OrderValidationException e não altera o banco', () async {
-      final localId = await seed(orderDto(1, items: [coffee]));
-      when(() => api.update(any(), any(), version: any(named: 'version')))
-          .thenThrow(
-            _http(
-              422,
-              fields: {
-                'items.0.product_uuid': ['O produto foi excluído.'],
-              },
-            ),
-          );
-
-      await expectLater(
-        repository.updateOrder(
-          ownerUuid: _owner,
-          localId: localId,
-          input: _input,
-        ),
-        throwsA(
-          isA<OrderValidationException>().having((e) => e.items, 'items', {
-            0: ['O produto foi excluído.'],
-          }),
-        ),
-      );
-      expect((await row(localId))!.version, 1);
-      expect(await items(localId), hasLength(1));
-    });
-
-    test('404 tira o pedido do aparelho', () async {
-      final localId = await seed(orderDto(1, items: [coffee]));
-      when(() => api.update(any(), any(), version: any(named: 'version')))
-          .thenThrow(_http(404));
-
-      await expectLater(
-        repository.updateOrder(
-          ownerUuid: _owner,
-          localId: localId,
-          input: _input,
-        ),
-        throwsA(isA<OrderNotFoundException>()),
-      );
-      expect(await row(localId), isNull);
-      expect(await items(localId), isEmpty);
+      expect(await ops(localId), isEmpty);
     });
   });
 
-  group('changeStatus', () {
-    test('enviar manda a version e grava o novo status', () async {
-      final localId = await seed(orderDto(1, items: [coffee]));
-      when(
-        () => api.changeStatus(any(), any(), version: any(named: 'version')),
-      ).thenAnswer(
-        (_) async =>
-            orderDto(1, status: OrderStatus.sent, version: 2, items: [coffee]),
-      );
+  group('mudar status', () {
+    test('entra na fila depois da edição do mesmo pedido', () async {
+      final localId = await seed(orderDto(1, version: 2, items: [coffee]));
+      await edit(localId, _input());
+      await send(localId);
 
-      await repository.changeStatus(
-        ownerUuid: _owner,
-        localId: localId,
-        target: OrderStatus.sent,
-      );
-
-      verify(() => api.changeStatus('srv-1', OrderStatus.sent, version: 1))
-          .called(1);
+      expect(await ops(localId), [
+        (SyncOperation.update, 2),
+        (SyncOperation.changeStatus, 2),
+      ]);
       final saved = (await row(localId))!;
       expect(saved.status, OrderStatus.sent);
-      expect(saved.version, 2);
+      expect(saved.syncStatus, SyncStatus.pending);
     });
 
-    test('faturar manda invoiced com a version do pedido enviado', () async {
-      final localId = await seed(
-        orderDto(1, status: OrderStatus.sent, version: 2),
-      );
-      when(() => api.changeStatus(any(), any(), version: any(named: 'version')))
-          .thenAnswer(
-            (_) async => orderDto(1, status: OrderStatus.invoiced, version: 3),
-          );
-
+    test('enviar e faturar offline ficam em ordem', () async {
+      final localId = await create();
+      await send(localId);
       await repository.changeStatus(
         ownerUuid: _owner,
         localId: localId,
         target: OrderStatus.invoiced,
       );
 
-      verify(() => api.changeStatus('srv-1', OrderStatus.invoiced, version: 2))
-          .called(1);
-      expect((await row(localId))!.status, OrderStatus.invoiced);
+      final statuses = [
+        for (final q in await queue.forOrder(localId))
+          OrderSyncPayload.decode(q.payloadJson).status,
+      ];
+      expect(statuses, [null, OrderStatus.sent, OrderStatus.invoiced]);
     });
 
-    test('403 (só admin fatura) relê o pedido e avisa', () async {
-      final localId = await seed(
-        orderDto(1, status: OrderStatus.sent, version: 2),
+    test('com uma mudança recusada pelo servidor, primeiro corrigir', () async {
+      final localId = await create();
+      final queued = (await queue.forOrder(localId)).single;
+      await queue.recordFailure(queued.id, error: 'Produto inativo.');
+
+      await expectLater(
+        send(localId),
+        throwsA(isA<OrderSyncStoppedException>()),
       );
-      when(() => api.changeStatus(any(), any(), version: any(named: 'version')))
-          .thenThrow(_http(403));
-      when(() => api.get('srv-1')).thenAnswer(
-        (_) async => orderDto(1, status: OrderStatus.sent, version: 2),
-      );
+      expect((await row(localId))!.status, OrderStatus.draft);
+
+      await edit(localId, _input(quantity: 1));
+      await send(localId);
+      expect((await row(localId))!.status, OrderStatus.sent);
+    });
+
+    test('transição inválida é recusada sem enfileirar', () async {
+      final localId = await seed(orderDto(1));
 
       await expectLater(
         repository.changeStatus(
@@ -438,110 +308,307 @@ void main() {
           localId: localId,
           target: OrderStatus.invoiced,
         ),
-        throwsA(isA<OrderForbiddenException>()),
+        throwsA(isA<OrderTransitionException>()),
       );
-      verify(() => api.get('srv-1')).called(1);
-      expect((await row(localId))!.status, OrderStatus.sent);
+      expect(await ops(localId), isEmpty);
     });
-
-    test(
-      '409 ao enviar um pedido que já foi enviado: transição (E34)',
-      () async {
-        final localId = await seed(orderDto(1));
-        when(
-          () => api.changeStatus(any(), any(), version: any(named: 'version')),
-        ).thenThrow(_http(409));
-        when(() => api.get('srv-1')).thenAnswer(
-          (_) async => orderDto(1, status: OrderStatus.sent, version: 2),
-        );
-
-        await expectLater(
-          repository.changeStatus(
-            ownerUuid: _owner,
-            localId: localId,
-            target: OrderStatus.sent,
-          ),
-          throwsA(
-            isA<OrderConflictException>().having(
-              (e) => e.kind,
-              'kind',
-              OrderConflictKind.statusNotAllowed,
-            ),
-          ),
-        );
-        expect((await row(localId))!.status, OrderStatus.sent);
-      },
-    );
   });
 
-  group('deleteOrder', () {
-    test('envia a version e tira o pedido e os itens do aparelho', () async {
-      final localId = await seed(orderDto(1, version: 2, items: [coffee]));
-      when(() => api.delete(any(), version: any(named: 'version')))
-          .thenAnswer((_) async {});
+  group('excluir', () {
+    test('pedido que nunca subiu sai do aparelho e da fila', () async {
+      final localId = await create();
+      await edit(localId, _input(quantity: 3));
 
       await repository.deleteOrder(ownerUuid: _owner, localId: localId);
 
-      verify(() => api.delete('srv-1', version: 2)).called(1);
       expect(await row(localId), isNull);
       expect(await items(localId), isEmpty);
+      expect(await queue.forUser(_owner), isEmpty);
     });
 
-    test(
-      'pedido enviado não pode ser excluído e a API não é chamada',
-      () async {
-        final localId = await seed(orderDto(1, status: OrderStatus.sent));
+    test('pedido do servidor some da lista, do contador e do detalhe, e a '
+        'edição pendente dá lugar ao delete', () async {
+      final localId = await seed(orderDto(1, version: 2, items: [coffee]));
+      await edit(localId, _input());
 
-        await expectLater(
-          repository.deleteOrder(ownerUuid: _owner, localId: localId),
-          throwsA(isA<OrderNotEditableException>()),
-        );
-        verifyNever(() => api.delete(any(), version: any(named: 'version')));
-        expect(await row(localId), isNotNull);
-      },
+      await repository.deleteOrder(ownerUuid: _owner, localId: localId);
+
+      expect(await ops(localId), [(SyncOperation.delete, 2)]);
+      expect(await visible(), isEmpty);
+      expect(await repository.watchStatusCounts(_owner).first, isEmpty);
+      expect(
+        await repository.watchOrder(ownerUuid: _owner, localId: localId).first,
+        isNull,
+      );
+      expect(await repository.watchPendingCount(_owner).first, 1);
+    });
+
+    test('a exclusão leva a version em que a edição se baseou, não a mais '
+        'nova do cache', () async {
+      final localId = await seed(orderDto(1, version: 4, items: [coffee]));
+      await edit(localId, _input(), baseVersion: 3);
+
+      await repository.deleteOrder(ownerUuid: _owner, localId: localId);
+
+      expect(await ops(localId), [(SyncOperation.delete, 3)]);
+    });
+
+    test('exclusão parada por erro traz o pedido de volta; editar desiste de '
+        'excluir', () async {
+      final localId = await seed(orderDto(1, items: [coffee]));
+      await repository.deleteOrder(ownerUuid: _owner, localId: localId);
+      final queued = (await queue.forOrder(localId)).single;
+
+      await queue.recordFailure(
+        queued.id,
+        error: 'Sem conexão',
+        nextAttemptAt: fixtureBase,
+      );
+      expect(await visible(), isEmpty, reason: 'em backoff segue escondido');
+
+      await queue.recordFailure(queued.id, error: 'Mudou no servidor.');
+      expect((await visible()).single.localId, localId);
+
+      await edit(localId, _input());
+      expect(await ops(localId), [(SyncOperation.update, 1)]);
+    });
+
+    test('exclusão recusada não perde a edição nem a versão em que ela se '
+        'baseou', () async {
+      final localId = await seed(orderDto(1, version: 4, items: [coffee]));
+      await edit(localId, _input(quantity: 7), baseVersion: 3);
+      await repository.deleteOrder(ownerUuid: _owner, localId: localId);
+      final queued = (await queue.forOrder(localId)).single;
+      await queue.recordFailure(queued.id, error: 'Mudou no servidor.');
+
+      await expectLater(
+        send(localId),
+        throwsA(isA<OrderSyncStoppedException>()),
+      );
+
+      await edit(localId, _input(quantity: 7), baseVersion: 4);
+      expect(await ops(localId), [(SyncOperation.update, 3)]);
+    });
+
+    test('pedido enviado não pode ser excluído', () async {
+      final localId = await seed(orderDto(1, status: OrderStatus.sent));
+
+      await expectLater(
+        repository.deleteOrder(ownerUuid: _owner, localId: localId),
+        throwsA(isA<OrderNotEditableException>()),
+      );
+      expect(await visible(), hasLength(1));
+    });
+  });
+
+  test('se a fila não puder ser gravada, o pedido também não muda', () async {
+    final localId = await seed(orderDto(1, items: [coffee]));
+    await db.customStatement(
+      'CREATE TRIGGER fila_com_falha BEFORE INSERT ON sync_queue '
+      "BEGIN SELECT RAISE(ABORT, 'disco cheio'); END",
     );
 
-    test('409 de versão mantém o pedido com a versão do servidor', () async {
-      final localId = await seed(orderDto(1, items: [coffee]));
-      when(() => api.delete(any(), version: any(named: 'version')))
-          .thenThrow(_http(409));
-      when(() => api.get('srv-1'))
-          .thenAnswer((_) async => orderDto(1, version: 5, items: [coffee]));
+    await expectLater(create(), throwsA(anything));
+    await expectLater(edit(localId, _input(quantity: 2)), throwsA(anything));
+    await expectLater(send(localId), throwsA(anything));
+    await expectLater(
+      repository.deleteOrder(ownerUuid: _owner, localId: localId),
+      throwsA(anything),
+    );
 
-      await expectLater(
-        repository.deleteOrder(ownerUuid: _owner, localId: localId),
-        throwsA(
-          isA<OrderConflictException>().having(
-            (e) => e.kind,
-            'kind',
-            OrderConflictKind.staleVersion,
-          ),
-        ),
-      );
-      expect((await row(localId))!.version, 5);
-    });
-
-    test('falha de rede mantém o pedido no aparelho', () async {
-      final localId = await seed(orderDto(1, items: [coffee]));
-      when(() => api.delete(any(), version: any(named: 'version')))
-          .thenThrow(_network);
-
-      await expectLater(
-        repository.deleteOrder(ownerUuid: _owner, localId: localId),
-        throwsA(isA<ApiException>()),
-      );
-      expect(await row(localId), isNotNull);
-    });
+    final saved = (await db.select(db.orders).get()).single;
+    expect(saved.localId, localId);
+    expect(saved.syncStatus, SyncStatus.synced);
+    expect(saved.status, OrderStatus.draft);
+    expect((await items(localId)).single.quantity, 12);
+    expect(enqueued, 0);
   });
 
   test('pedido que não está no aparelho', () async {
     await expectLater(
-      repository.changeStatus(
-        ownerUuid: _owner,
-        localId: 'nao-existe',
-        target: OrderStatus.sent,
-      ),
+      send('nao-existe'),
       throwsA(isA<OrderNotFoundException>()),
     );
+  });
+
+  test('a fila e os contadores são separados por usuário', () async {
+    await create();
+    await repository.createOrder(ownerUuid: 'admin-1', input: _input());
+
+    expect(await queue.forUser(_owner), hasLength(1));
+    expect(await queue.forUser('admin-1'), hasLength(1));
+    expect(await repository.watchPendingCount(_owner).first, 1);
+    expect(await repository.watchStatusCounts(_owner).first, {
+      OrderStatus.draft: 1,
+    });
+  });
+
+  test('pendências contam pedidos, não operações', () async {
+    final localId = await create();
+    await send(localId);
+    await create();
+
+    expect(await repository.watchPendingCount(_owner).first, 2);
+  });
+
+  test('watchStatusCounts conta o que está no aparelho', () async {
+    answerList([
+      orderDto(1),
+      orderDto(2, status: OrderStatus.sent),
+      orderDto(3, status: OrderStatus.sent),
+    ]);
+    await repository.fetchPage(ownerUuid: _owner, page: 1);
+    await create();
+
+    expect(await repository.watchStatusCounts(_owner).first, {
+      OrderStatus.draft: 2,
+      OrderStatus.sent: 2,
+    });
+  });
+
+  group('atualização vinda da API', () {
+    test('a lista não sobrescreve pedido com mudança pendente', () async {
+      final localId = await seed(orderDto(1, items: [coffee]));
+      await edit(localId, _input(quantity: 2, notes: 'Minha versão'));
+
+      answerList([orderDto(1, version: 9, totalCents: 1)]);
+      await repository.fetchPage(ownerUuid: _owner, page: 1);
+
+      final saved = (await row(localId))!;
+      expect(saved.notes, 'Minha versão');
+      expect(saved.version, 1);
+      expect(saved.syncStatus, SyncStatus.pending);
+      expect((await items(localId)).single.quantity, 2);
+    });
+
+    test('a lista não apaga pedidos pendentes que ela não trouxe', () async {
+      final edited = await seed(orderDto(1, items: [coffee]));
+      await edit(edited, _input());
+      final created = await create();
+
+      answerList(const []);
+      await repository.fetchPage(ownerUuid: _owner, page: 1);
+
+      expect(await row(edited), isNotNull);
+      expect(await row(created), isNotNull);
+    });
+
+    test('o detalhe de um pedido pendente não chama a API', () async {
+      final local = await create();
+      final edited = await seed(orderDto(1, items: [coffee]), owner: 'u-2');
+      await repository.updateOrder(
+        ownerUuid: 'u-2',
+        localId: edited,
+        input: _input(),
+      );
+
+      await repository.fetchDetail(ownerUuid: _owner, localId: local);
+      await repository.fetchDetail(ownerUuid: 'u-2', localId: edited);
+
+      verifyZeroInteractions(api);
+    });
+
+    test('pedido enviado offline sem os itens recebe só os itens', () async {
+      final localId = await seed(orderDto(1));
+      await send(localId);
+      when(() => api.get('srv-1')).thenAnswer(
+        (_) async => orderDto(1, items: [coffee, sugar], totalCents: 1),
+      );
+
+      await repository.fetchDetail(ownerUuid: _owner, localId: localId);
+
+      final saved = (await row(localId))!;
+      expect(saved.itemsLoaded, isTrue);
+      expect(saved.status, OrderStatus.sent, reason: 'vale o status local');
+      expect(saved.totalCents, 5085);
+      expect(await items(localId), hasLength(2));
+    });
+
+    test('editar com a lista e o detalhe no ar: as respostas não '
+        'sobrescrevem a edição', () async {
+      final localId = await seed(orderDto(1, items: [coffee]));
+      final response = Completer<void>();
+      final newer = orderDto(1, version: 2, totalCents: 1, items: [sugar]);
+      when(
+        () => api.list(
+          page: any(named: 'page'),
+          perPage: any(named: 'perPage'),
+          status: any(named: 'status'),
+        ),
+      ).thenAnswer((_) async {
+        await response.future;
+        return pageOf([newer]);
+      });
+      when(() => api.get('srv-1')).thenAnswer((_) async {
+        await response.future;
+        return newer;
+      });
+
+      final fetches = Future.wait([
+        repository.fetchPage(ownerUuid: _owner, page: 1),
+        repository.fetchDetail(ownerUuid: _owner, localId: localId),
+      ]);
+      await pumpEventQueue();
+      await edit(localId, _input(quantity: 2, notes: 'Minha versão'));
+      response.complete();
+      await fetches;
+
+      verify(() => api.get('srv-1')).called(1);
+      final saved = (await row(localId))!;
+      expect(saved.notes, 'Minha versão');
+      expect(saved.syncStatus, SyncStatus.pending);
+      expect((await items(localId)).single.quantity, 2);
+      expect(await ops(localId), [(SyncOperation.update, 1)]);
+    });
+
+    test(
+      '404 no detalhe não apaga o pedido mudado com a busca no ar',
+      () async {
+        final localId = await seed(orderDto(1, items: [coffee]));
+        final response = Completer<OrderDto>();
+        when(() => api.get('srv-1')).thenAnswer((_) => response.future);
+
+        final fetching = expectLater(
+          repository.fetchDetail(ownerUuid: _owner, localId: localId),
+          throwsA(isA<OrderNotFoundException>()),
+        );
+        await pumpEventQueue();
+        await edit(localId, _input(quantity: 2));
+        response.completeError(
+          const ApiException(kind: ApiErrorKind.http, statusCode: 404),
+        );
+        await fetching;
+
+        expect(await row(localId), isNotNull);
+        expect((await items(localId)).single.quantity, 2);
+        expect(await ops(localId), [(SyncOperation.update, 1)]);
+      },
+    );
+
+    test('pedido que sincroniza enquanto a lista vem não é apagado', () async {
+      final localId = await create();
+      when(
+        () => api.list(
+          page: any(named: 'page'),
+          perPage: any(named: 'perPage'),
+          status: any(named: 'status'),
+        ),
+      ).thenAnswer((_) async {
+        await (db.update(
+          db.orders,
+        )..where((o) => o.localId.equals(localId))).write(
+          const OrdersCompanion(
+            serverUuid: Value('srv-9'),
+            version: Value(1),
+            syncStatus: Value(SyncStatus.synced),
+          ),
+        );
+        return pageOf(const []);
+      });
+
+      await repository.fetchPage(ownerUuid: _owner, page: 1);
+
+      expect(await row(localId), isNotNull);
+    });
   });
 }

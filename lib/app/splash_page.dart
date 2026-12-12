@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import 'theme/app_spacing.dart';
 import 'widgets/brand_header.dart';
 
-/// Abertura enquanto a sessão guardada é lida.
 class SplashPage extends StatelessWidget {
   const SplashPage({super.key});
 

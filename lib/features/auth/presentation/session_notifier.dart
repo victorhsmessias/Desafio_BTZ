@@ -10,7 +10,6 @@ import '../data/auth_repository.dart';
 import '../domain/auth_session.dart';
 import '../domain/auth_user.dart';
 
-/// Estado da sessão, usado pelo redirect do GoRouter.
 @immutable
 sealed class SessionState {
   const SessionState();
@@ -36,7 +35,6 @@ final class Authenticated extends SessionState {
 final class Unauthenticated extends SessionState {
   const Unauthenticated({this.expired = false});
 
-  /// A sessão anterior venceu ou foi recusada (E29): o login mostra o aviso.
   final bool expired;
 
   @override
@@ -47,11 +45,6 @@ final class Unauthenticated extends SessionState {
   int get hashCode => expired.hashCode;
 }
 
-/// Sessão do usuário.
-///
-/// Abre com a sessão guardada (sem esperar a rede) e a confere com
-/// `GET /auth/me` em segundo plano. Token vencido ou 401 E29 apagam só o
-/// token e levam ao login com o aviso de sessão expirada; banco e fila ficam.
 class SessionNotifier extends AsyncNotifier<SessionState> {
   Timer? _expiryTimer;
 
@@ -76,13 +69,11 @@ class SessionNotifier extends AsyncNotifier<SessionState> {
     return Authenticated(session);
   }
 
-  /// Chamado pelo login depois de gravar a sessão.
   void signedIn(AuthSession session) {
     _scheduleExpiry(session.expiresAt);
     state = AsyncData(Authenticated(session));
   }
 
-  /// "Sair": encerra a sessão local mesmo sem internet.
   Future<void> logout() async {
     _expiryTimer?.cancel();
     await _repository.logout();
@@ -122,7 +113,6 @@ final sessionProvider = AsyncNotifierProvider<SessionNotifier, SessionState>(
   SessionNotifier.new,
 );
 
-/// Usuário logado, ou `null`.
 final currentUserProvider = Provider<AuthUser?>((ref) {
   final state = ref.watch(sessionProvider).value;
   return state is Authenticated ? state.user : null;

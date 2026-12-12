@@ -9,7 +9,6 @@ import 'package:pedidos_em_campo/features/orders/domain/order.dart';
 import 'package:pedidos_em_campo/features/orders/domain/order_input.dart';
 import 'package:pedidos_em_campo/features/orders/domain/order_status.dart';
 
-/// Adapter sem rede: grava as requisições e devolve [body] com [status].
 class _Adapter implements HttpClientAdapter {
   _Adapter({this.status = 200, this.body, this.throwConnectionError = false});
 
@@ -44,7 +43,6 @@ class _Adapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
-/// `OrderResource` como a API devolve (valores em texto).
 Map<String, Object?> _orderJson({
   String status = 'draft',
   int version = 1,

@@ -9,10 +9,6 @@ import 'api_key_interceptor.dart';
 import 'auth_events.dart';
 import 'auth_interceptor.dart';
 
-/// Monta o cliente HTTP da API.
-///
-/// Interceptors: `X-Api-Key` (lida do secure storage) e, se [auth] vier,
-/// o bearer com o tratamento do 401.
 Dio createDio({
   required ApiConfig config,
   required ApiKeyReader readApiKey,
@@ -34,7 +30,6 @@ Dio createDio({
   return dio;
 }
 
-/// Cliente HTTP compartilhado. Só os repositórios e o `SyncEngine` usam.
 final dioProvider = Provider<Dio>((ref) {
   final tokens = ref.watch(authTokenStoreProvider);
   final dio = createDio(

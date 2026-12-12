@@ -1,36 +1,22 @@
 import 'package:flutter/foundation.dart' show immutable;
 
 enum LoginFailureKind {
-  /// 401 E27.
   invalidCredentials,
-
-  /// 401 E16: a chave do `.env` é inválida ou venceu.
   invalidApiKey,
-
-  /// Não há chave no `.env` nem guardada.
   missingApiKey,
-
-  /// 422 E12.
   validation,
-
-  /// 429 E30 (10 tentativas por minuto).
   tooManyAttempts,
-
-  /// Sem conexão ou tempo esgotado.
   network,
 
   unknown,
 }
 
-/// Falha do login com a mensagem para a tela.
 @immutable
 class LoginFailure implements Exception {
   const LoginFailure(this.kind, {this._message, this.fieldErrors = const {}});
 
   final LoginFailureKind kind;
   final String? _message;
-
-  /// Erros por campo do 422 (`email`, `password`).
   final Map<String, List<String>> fieldErrors;
 
   String? fieldError(String field) {

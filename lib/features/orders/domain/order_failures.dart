@@ -1,4 +1,3 @@
-/// O pedido não existe mais: nem no aparelho nem no servidor (404 E33).
 class OrderNotFoundException implements Exception {
   const OrderNotFoundException(this.localId);
 
@@ -8,43 +7,24 @@ class OrderNotFoundException implements Exception {
   String toString() => 'OrderNotFoundException($localId)';
 }
 
-/// Causa do 409.
-enum OrderConflictKind {
-  /// E35: o pedido mudou no servidor depois da versão lida.
-  staleVersion,
-
-  /// E34: o status atual não permite a operação (ex.: editar um pedido que
-  /// já foi enviado) ou a transição é proibida.
-  statusNotAllowed,
-}
-
-/// A API recusou a operação com 409. O pedido do servidor já foi relido e
-/// gravado no aparelho quando possível.
-class OrderConflictException implements Exception {
-  const OrderConflictException({
-    required this.localId,
-    required this.kind,
-    this.message,
-    this.reloaded = true,
-  });
+class OrderTransitionException implements Exception {
+  const OrderTransitionException(this.localId);
 
   final String localId;
 
-  /// Sem a releitura ([reloaded] `false`), a causa não é conhecida e fica
-  /// [OrderConflictKind.staleVersion].
-  final OrderConflictKind kind;
-
-  /// `true` se o pedido do servidor foi relido e gravado no aparelho.
-  final bool reloaded;
-
-  /// Mensagem da API, quando houver.
-  final String? message;
-
   @override
-  String toString() => 'OrderConflictException($localId, ${kind.name})';
+  String toString() => 'OrderTransitionException($localId)';
 }
 
-/// Validação recusada pela API (422 E12), com os erros por campo.
+class OrderSyncStoppedException implements Exception {
+  const OrderSyncStoppedException(this.localId);
+
+  final String localId;
+
+  @override
+  String toString() => 'OrderSyncStoppedException($localId)';
+}
+
 class OrderValidationException implements Exception {
   const OrderValidationException({
     this.message,
@@ -54,8 +34,6 @@ class OrderValidationException implements Exception {
     this.general = const [],
   });
 
-  /// Separa os erros da API (`customer_uuid`, `notes`, `items.3.quantity`,
-  /// `items`...) por campo do formulário.
   factory OrderValidationException.fromFieldErrors(
     Map<String, List<String>> errors, {
     String? message,
@@ -89,35 +67,17 @@ class OrderValidationException implements Exception {
   final String? message;
   final List<String> customer;
   final List<String> notes;
-
-  /// Erros por item, pelo índice na lista enviada (0 = primeiro).
   final Map<int, List<String>> items;
-
-  /// Erros sem campo do formulário (ex.: `items` sem índice).
   final List<String> general;
 
   @override
   String toString() => 'OrderValidationException($message)';
 }
 
-/// A API recusou por permissão (403 E36: só o admin fatura).
-class OrderForbiddenException implements Exception {
-  const OrderForbiddenException({this.message});
-
-  final String? message;
-
-  @override
-  String toString() => 'OrderForbiddenException($message)';
-}
-
-/// O pedido não pode ser editado no aparelho: não é rascunho ou os itens
-/// ainda não foram baixados.
 class OrderNotEditableException implements Exception {
   const OrderNotEditableException(this.localId, {this.itemsMissing = false});
 
   final String localId;
-
-  /// `true` se o motivo é não ter os itens em cache.
   final bool itemsMissing;
 
   @override

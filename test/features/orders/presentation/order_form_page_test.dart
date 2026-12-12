@@ -1,20 +1,21 @@
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:material_ui/material_ui.dart' show TextField;
+import 'package:material_ui/material_ui.dart' show ButtonStyleButton, TextField;
 import 'package:mocktail/mocktail.dart';
 import 'package:pedidos_em_campo/app/router.dart';
 import 'package:pedidos_em_campo/core/database/app_database.dart';
 import 'package:pedidos_em_campo/core/network/api_exception.dart';
 import 'package:pedidos_em_campo/core/utils/formatters.dart';
-import 'package:pedidos_em_campo/features/orders/data/orders_repository.dart';
 import 'package:pedidos_em_campo/features/orders/domain/order.dart';
 import 'package:pedidos_em_campo/features/orders/domain/order_input.dart';
 import 'package:pedidos_em_campo/features/orders/domain/order_item.dart';
 import 'package:pedidos_em_campo/features/orders/domain/order_status.dart';
 
+import '../../../helpers/fake_network.dart';
 import '../../../helpers/order_fixtures.dart';
 import '../../../helpers/orders_test_app.dart';
+import '../../../helpers/sync_test_setup.dart';
 
 void main() {
   final now = DateTime.utc(2026, 12, 11, 15, 30);
@@ -41,8 +42,6 @@ void main() {
   });
   tearDown(() => db.close());
 
-  /// Catálogo em cache (recente, para não baixar de novo): um cliente, dois
-  /// produtos ativos e um inativo.
   Future<void> seedCatalog(WidgetTester tester) async {
     await tester.runAsync(() async {
       await db
@@ -82,6 +81,7 @@ void main() {
   Future<void> pumpForm(
     WidgetTester tester, {
     String location = AppRoutes.newOrder,
+    FakeNetwork? network,
   }) => pumpOrdersApp(
     tester,
     db: db,
@@ -89,6 +89,7 @@ void main() {
     catalogApi: catalog,
     now: now,
     initialLocation: location,
+    network: network,
   );
 
   Future<void> pickCustomer(WidgetTester tester) async {
@@ -163,7 +164,6 @@ void main() {
       expect(find.text('67.890.123/0001-55 · Cambé, PR'), findsOneWidget);
       expect(find.text('Trocar'), findsOneWidget);
 
-      // A busca de produtos só mostra os ativos.
       await tester.tap(find.text('Adicionar produto'));
       await settle(tester);
       expect(find.text('Café Torrado 500g'), findsOneWidget);
@@ -180,7 +180,6 @@ void main() {
       await tester.tap(find.byTooltip('Aumentar Café Torrado 500g'));
       await settle(tester);
 
-      // Total da linha e total estimado.
       expect(find.text(Formatters.cents(3780)), findsNWidgets(2));
       expect(find.text('1 produto · 2 unidades'), findsOneWidget);
 
@@ -207,56 +206,73 @@ void main() {
     },
   );
 
-  testWidgets('erro 422 aparece no item recusado', (tester) async {
-    await seedCatalog(tester);
-    when(() => api.create(any())).thenThrow(
-      const ApiException(
-        kind: ApiErrorKind.http,
-        statusCode: 422,
-        message: 'Dados inválidos.',
-        fieldErrors: {
-          'items.1.product_uuid': ['O produto selecionado está inativo.'],
-        },
-      ),
-    );
+  testWidgets(
+    'recusa do servidor (422): o pedido fica salvo e o detalhe mostra '
+    'o motivo',
+    (tester) async {
+      await seedCatalog(tester);
+      when(() => api.create(any())).thenThrow(
+        const ApiException(
+          kind: ApiErrorKind.http,
+          statusCode: 422,
+          message: 'Dados inválidos.',
+          fieldErrors: {
+            'items.0.product_uuid': ['O produto selecionado está inativo.'],
+          },
+        ),
+      );
 
-    await pumpForm(tester);
-    await settle(tester);
-    await pickCustomer(tester);
-    await addProduct(tester, 'Café Torrado 500g');
-    await addProduct(tester, 'Feijão Carioca 1kg');
+      await pumpForm(tester);
+      await settle(tester);
+      await pickCustomer(tester);
+      await addProduct(tester, 'Café Torrado 500g');
+      await tester.tap(find.text('Salvar pedido'));
+      await settle(tester);
 
-    await tester.tap(find.text('Salvar pedido'));
-    await settle(tester);
+      expect(find.text('Editar'), findsOneWidget);
+      expect(find.text('Não foi possível sincronizar'), findsOneWidget);
+      bool enabled(String label) => tester
+          .widget<ButtonStyleButton>(
+            find.ancestor(
+              of: find.text(label),
+              matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
+            ),
+          )
+          .enabled;
+      expect(enabled('Editar'), isTrue);
+      expect(enabled('Enviar pedido'), isFalse);
+      expect(
+        find.textContaining('O produto selecionado está inativo.'),
+        findsOneWidget,
+      );
+    },
+  );
 
-    expect(find.text('Não foi possível salvar'), findsOneWidget);
-    expect(find.text('O produto selecionado está inativo.'), findsOneWidget);
-    // O erro fica no segundo item (o feijão), abaixo do stepper dele.
-    final beans = tester.getTopLeft(find.text('Feijão Carioca 1kg'));
-    final error = tester.getTopLeft(
-      find.text('O produto selecionado está inativo.'),
-    );
-    expect(error.dy, greaterThan(beans.dy));
-    expect(find.text('Novo pedido'), findsOneWidget);
-  });
-
-  testWidgets('falha de rede avisa e mantém o que foi preenchido', (
+  testWidgets('offline: mostra a faixa, salva no aparelho e avisa', (
     tester,
   ) async {
     await seedCatalog(tester);
-    when(() => api.create(any()))
-        .thenThrow(const ApiException(kind: ApiErrorKind.network));
-
-    await pumpForm(tester);
+    await pumpForm(tester, network: FakeNetwork(up: false));
     await settle(tester);
+    expect(
+      find.text('Sem conexão · o pedido será salvo no aparelho'),
+      findsOneWidget,
+    );
+
     await pickCustomer(tester);
     await addProduct(tester, 'Café Torrado 500g');
-
     await tester.tap(find.text('Salvar pedido'));
-    await settle(tester);
+    await settle(tester, frames: 20);
 
-    expect(find.textContaining('Sem conexão'), findsOneWidget);
-    expect(find.text('Mercearia Dona Rosa Ltda'), findsOneWidget);
+    verifyNever(() => api.create(any()));
+    expect(
+      find.text(
+        'Pedido salvo no aparelho. Será enviado quando houver internet.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Salvo no aparelho'), findsOneWidget);
+    expect(find.text('Pendente'), findsOneWidget);
     expect(find.text('Café Torrado 500g'), findsOneWidget);
   });
 
@@ -312,11 +328,7 @@ void main() {
         ),
       ).thenAnswer((_) async => pageOf([dto]));
       when(() => seedApi.get('srv-1')).thenAnswer((_) async => dto);
-      final repository = OrdersRepository(
-        api: seedApi,
-        db: db,
-        newId: sequentialIds(),
-      );
+      final repository = ordersRepository(api: seedApi, db: db);
       await repository.fetchPage(ownerUuid: seller.uuid, page: 1);
       await repository.fetchDetail(ownerUuid: seller.uuid, localId: 'local-1');
     });
@@ -327,8 +339,7 @@ void main() {
     expect(find.text('Editar pedido'), findsOneWidget);
     expect(find.text('Mercearia Dona Rosa Ltda'), findsOneWidget);
     expect(find.text('Café Torrado 500g'), findsOneWidget);
-    expect(find.text('Pedido 1'), findsOneWidget); // observação
-    // 12 × R$ 18,90 (preço atual do catálogo).
+    expect(find.text('Pedido 1'), findsOneWidget);
     expect(find.text(Formatters.cents(22680)), findsNWidgets(2));
   });
 }

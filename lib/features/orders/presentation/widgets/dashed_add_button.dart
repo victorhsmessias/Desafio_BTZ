@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../app/theme/app_palette.dart';
 import '../../../../app/theme/app_spacing.dart';
 
-/// Botão de borda tracejada ("+ Adicionar produto").
 class DashedAddButton extends StatelessWidget {
   const DashedAddButton({
     super.key,
@@ -12,8 +11,6 @@ class DashedAddButton extends StatelessWidget {
   });
 
   final String label;
-
-  /// `null` desabilita.
   final VoidCallback? onPressed;
 
   @override

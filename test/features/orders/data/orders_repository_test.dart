@@ -12,6 +12,7 @@ import 'package:pedidos_em_campo/features/orders/domain/order_failures.dart';
 import 'package:pedidos_em_campo/features/orders/domain/order_status.dart';
 
 import '../../../helpers/order_fixtures.dart';
+import '../../../helpers/sync_test_setup.dart';
 
 class _MockOrdersApi extends Mock implements OrdersApi {}
 
@@ -27,7 +28,7 @@ void main() {
   setUp(() {
     db = AppDatabase(NativeDatabase.memory());
     api = _MockOrdersApi();
-    repository = OrdersRepository(api: api, db: db, newId: sequentialIds());
+    repository = ordersRepository(api: api, db: db);
   });
   tearDown(() => db.close());
 
@@ -95,7 +96,7 @@ void main() {
         final localId = (await rows()).single.localId;
         await repository.fetchDetail(ownerUuid: _owner, localId: localId);
 
-        await fetch(); // mesma versão
+        await fetch();
         expect((await rows()).single.itemsLoaded, isTrue);
         expect(await db.select(db.orderItems).get(), hasLength(2));
 
@@ -115,7 +116,6 @@ void main() {
       final localId = (await rows()).single.localId;
       await repository.fetchDetail(ownerUuid: _owner, localId: localId);
 
-      // A lista foi pedida antes da mudança e chegou depois do detalhe.
       answerList(pageOf([orderDto(1, version: 2, totalCents: 100)]));
       await fetch();
 
@@ -169,11 +169,9 @@ void main() {
     });
 
     test('página do meio só limpa o próprio trecho', () async {
-      // Cache: pedidos 1..9 (1 é o mais novo).
       answerList(pageOf(orderDtos(1, 9)));
       await fetch();
 
-      // Página 2 de 3 cobre os pedidos 4..6; o 5 foi excluído no servidor.
       answerList(pageOf([orderDto(4), orderDto(6)], current: 2, last: 3));
       await fetch(page: 2);
 
@@ -196,7 +194,6 @@ void main() {
       answerList(pageOf([orderDto(3)], current: 2, last: 2));
       await fetch(page: 2);
 
-      // 1 e 2 são mais novos que a página: ficam; 4 e 5 somem.
       expect((await rows()).map((r) => r.serverUuid), [
         'srv-1',
         'srv-2',
@@ -211,7 +208,6 @@ void main() {
       answerList(pageOf(const []), status: OrderStatus.sent);
       await fetch(status: OrderStatus.sent);
 
-      // Só o enviado sai; o rascunho está fora do filtro.
       expect((await rows()).map((r) => r.serverUuid), ['srv-2']);
     });
 

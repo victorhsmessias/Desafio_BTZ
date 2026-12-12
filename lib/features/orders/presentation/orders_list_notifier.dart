@@ -1,19 +1,18 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show immutable, listEquals;
+import 'package:flutter/foundation.dart' show immutable, listEquals, mapEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/sync/connectivity.dart';
 import '../../../core/utils/clock.dart';
 import '../../auth/presentation/session_notifier.dart';
 import '../../catalog/data/catalog_repository.dart';
+import '../data/last_refresh_store.dart';
 import '../data/orders_repository.dart';
 import '../domain/order.dart';
 import '../domain/order_status.dart';
+import 'order_error_messages.dart';
 
-/// Estado da lista de pedidos.
-///
-/// [orders] vem sempre do SQLite (stream); a paginação só decide quais
-/// páginas buscar na API para alimentar o banco.
 @immutable
 class OrdersListState {
   const OrdersListState({
@@ -23,7 +22,7 @@ class OrdersListState {
     this.query = '',
     this.page = 0,
     this.hasMore = false,
-    this.total,
+    this.counts,
     this.isRefreshing = false,
     this.isLoadingMore = false,
     this.refreshError,
@@ -34,49 +33,48 @@ class OrdersListState {
   static const Object _unset = Object();
 
   final List<Order> orders;
-
-  /// O banco já respondeu ao menos uma vez.
   final bool cacheLoaded;
-
-  /// Filtro de status (`null` = todos).
   final OrderStatus? filter;
-
-  /// Busca local por cliente ou CNPJ.
   final String query;
-
-  /// Última página buscada nesta sessão (0 = nenhuma).
   final int page;
-
-  /// A API tem mais páginas depois de [page] (`meta.last_page`).
   final bool hasMore;
-
-  /// Total de pedidos no servidor para o [filter] (`meta.total`).
-  final int? total;
+  final Map<OrderStatus, int>? counts;
 
   final bool isRefreshing;
   final bool isLoadingMore;
   final Object? refreshError;
   final Object? loadMoreError;
-
-  /// Hora da última atualização bem-sucedida da primeira página.
   final DateTime? lastUpdatedAt;
 
-  /// Busca ou filtro ativos: o vazio quer dizer "nada encontrado".
+  int? get selectedCount {
+    final counts = this.counts;
+    if (counts == null) return null;
+    final filter = this.filter;
+    return filter == null
+        ? counts.values.fold<int>(0, (sum, n) => sum + n)
+        : counts[filter] ?? 0;
+  }
+
   bool get isFiltered => filter != null || query.trim().isNotEmpty;
 
-  /// Skeleton: o banco ainda não respondeu, ou não há nada salvo e a
-  /// primeira busca está em andamento.
   bool get showSkeleton =>
       !cacheLoaded || (orders.isEmpty && isRefreshing && refreshError == null);
 
-  /// Erro em tela cheia: nada salvo no aparelho e a busca falhou.
+  bool get _hasSavedOrders => counts?.values.any((n) => n > 0) ?? false;
+
   bool get showFullError =>
-      cacheLoaded && orders.isEmpty && !isRefreshing && refreshError != null;
+      cacheLoaded &&
+      orders.isEmpty &&
+      !isRefreshing &&
+      refreshError != null &&
+      !_hasSavedOrders;
 
   bool get showEmpty =>
-      cacheLoaded && orders.isEmpty && !isRefreshing && refreshError == null;
+      cacheLoaded &&
+      orders.isEmpty &&
+      !isRefreshing &&
+      (refreshError == null || _hasSavedOrders);
 
-  /// Pode pedir a próxima página agora.
   bool get canLoadMore =>
       hasMore &&
       page > 0 &&
@@ -91,7 +89,7 @@ class OrdersListState {
     String? query,
     int? page,
     bool? hasMore,
-    Object? total = _unset,
+    Map<OrderStatus, int>? counts,
     bool? isRefreshing,
     bool? isLoadingMore,
     Object? refreshError = _unset,
@@ -105,7 +103,7 @@ class OrdersListState {
       query: query ?? this.query,
       page: page ?? this.page,
       hasMore: hasMore ?? this.hasMore,
-      total: identical(total, _unset) ? this.total : total as int?,
+      counts: counts ?? this.counts,
       isRefreshing: isRefreshing ?? this.isRefreshing,
       isLoadingMore: isLoadingMore ?? this.isLoadingMore,
       refreshError: identical(refreshError, _unset)
@@ -127,7 +125,7 @@ class OrdersListState {
       other.query == query &&
       other.page == page &&
       other.hasMore == hasMore &&
-      other.total == total &&
+      mapEquals(other.counts, counts) &&
       other.isRefreshing == isRefreshing &&
       other.isLoadingMore == isLoadingMore &&
       other.refreshError == refreshError &&
@@ -142,7 +140,9 @@ class OrdersListState {
     query,
     page,
     hasMore,
-    total,
+    Object.hashAllUnordered(
+      counts?.entries.map((e) => (e.key, e.value)) ?? const [],
+    ),
     isRefreshing,
     isLoadingMore,
     refreshError,
@@ -151,17 +151,12 @@ class OrdersListState {
   );
 }
 
-/// Lista paginada de pedidos (R3).
-///
-/// Lê do SQLite por stream e busca as páginas de `GET /orders` para
-/// alimentar o banco: a tela nunca espera a rede para mostrar o que já está
-/// salvo. Refeita do zero quando o usuário logado muda.
 class OrdersListNotifier extends Notifier<OrdersListState> {
   StreamSubscription<List<Order>>? _subscription;
+  StreamSubscription<Map<OrderStatus, int>>? _counts;
   String? _ownerUuid;
 
-  /// Muda a cada refresh, filtro ou troca de usuário: respostas de buscas
-  /// antigas que chegam depois são ignoradas (o banco já foi alimentado).
+  /// Muda a cada busca nova, para ignorar respostas antigas que chegam depois.
   int _generation = 0;
 
   OrdersRepository get _repository => ref.read(ordersRepositoryProvider);
@@ -172,20 +167,26 @@ class OrdersListNotifier extends Notifier<OrdersListState> {
     ref.onDispose(() {
       _subscription?.cancel();
       _subscription = null;
+      _counts?.cancel();
+      _counts = null;
       _generation++;
     });
     _ownerUuid = ownerUuid;
     if (ownerUuid == null) return const OrdersListState(cacheLoaded: true);
 
     _watch(filter: null, query: '');
+    _watchCounts(ownerUuid);
+    ref.listen(onlineProvider, (_, online) {
+      if (online) unawaited(refresh());
+    });
     Future.microtask(() {
-      if (ref.mounted) unawaited(refresh());
+      if (!ref.mounted) return;
+      unawaited(refresh());
+      unawaited(_restoreLastUpdate(ownerUuid));
     });
     return const OrdersListState(isRefreshing: true);
   }
 
-  /// Busca a primeira página de novo (abertura, pull-to-refresh, "Tentar de
-  /// novo"). Com [includeCatalog], também atualiza o catálogo em cache.
   Future<void> refresh({bool includeCatalog = false}) async {
     final owner = _ownerUuid;
     if (owner == null) return;
@@ -205,21 +206,21 @@ class OrdersListNotifier extends Notifier<OrdersListState> {
         status: filter,
       );
       if (!_isCurrent(generation)) return;
+      final now = ref.read(clockProvider)();
       state = state.copyWith(
         isRefreshing: false,
         page: 1,
         hasMore: meta.hasMore,
-        total: meta.total,
-        lastUpdatedAt: ref.read(clockProvider)(),
+        lastUpdatedAt: now,
       );
+      unawaited(_saveLastUpdate(owner, now));
     } on Object catch (error) {
       if (!_isCurrent(generation)) return;
       state = state.copyWith(isRefreshing: false, refreshError: error);
+      _recheckConnection(error);
     }
   }
 
-  /// Busca a próxima página (scroll infinito). Não faz nada se não há mais
-  /// páginas ou se já há uma busca em andamento.
   Future<void> loadMore() async {
     final owner = _ownerUuid;
     if (owner == null || !state.canLoadMore) return;
@@ -237,35 +238,26 @@ class OrdersListNotifier extends Notifier<OrdersListState> {
         isLoadingMore: false,
         page: next,
         hasMore: meta.hasMore,
-        total: meta.total,
       );
     } on Object catch (error) {
       if (!_isCurrent(generation)) return;
-      // Os pedidos já carregados continuam: eles vêm do banco.
       state = state.copyWith(isLoadingMore: false, loadMoreError: error);
+      _recheckConnection(error);
     }
   }
 
-  /// "Tentar de novo" do rodapé.
   Future<void> retryLoadMore() async {
     state = state.copyWith(loadMoreError: null);
     await loadMore();
   }
 
-  /// Troca o filtro de status: relê o banco e busca a primeira página dele.
   Future<void> setFilter(OrderStatus? filter) async {
     if (filter == state.filter || _ownerUuid == null) return;
-    state = state.copyWith(
-      filter: filter,
-      page: 0,
-      hasMore: false,
-      total: null,
-    );
+    state = state.copyWith(filter: filter, page: 0, hasMore: false);
     _watch(filter: filter, query: state.query);
     await refresh();
   }
 
-  /// Busca local por cliente ou CNPJ (a API não busca texto em `/orders`).
   void setQuery(String query) {
     if (query == state.query || _ownerUuid == null) return;
     state = state.copyWith(query: query);
@@ -290,13 +282,42 @@ class OrdersListNotifier extends Notifier<OrdersListState> {
         );
   }
 
+  void _watchCounts(String owner) {
+    _counts = _repository.watchStatusCounts(owner).listen((counts) {
+      if (ref.mounted) state = state.copyWith(counts: counts);
+    }, onError: (Object _) {});
+  }
+
+  void _recheckConnection(Object error) {
+    if (isOfflineError(error)) ref.read(onlineProvider.notifier).recheck();
+  }
+
+  Future<void> _restoreLastUpdate(String owner) async {
+    try {
+      final saved = await ref.read(lastRefreshStoreProvider).read(owner);
+      if (!ref.mounted || saved == null || _ownerUuid != owner) return;
+      if (state.lastUpdatedAt == null) {
+        state = state.copyWith(lastUpdatedAt: saved);
+      }
+    } on Object {
+      return;
+    }
+  }
+
+  Future<void> _saveLastUpdate(String owner, DateTime value) async {
+    try {
+      await ref.read(lastRefreshStoreProvider).save(owner, value);
+    } on Object {
+      return;
+    }
+  }
+
   Future<void> _refreshCatalog({required bool force}) async {
     final catalog = ref.read(catalogRepositoryProvider);
     try {
       await (force ? catalog.refresh() : catalog.refreshIfStale());
     } on Object {
-      // Catálogo é cache de apoio: falha aqui não atrapalha a lista. O 401 da
-      // chave já é avisado pelo interceptor.
+      // O catálogo é só apoio: a falha não atrapalha a lista.
     }
   }
 

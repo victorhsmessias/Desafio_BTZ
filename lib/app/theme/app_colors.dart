@@ -1,11 +1,6 @@
 import 'dart:ui';
 
-/// Valores brutos das cores do design system (docs/design/DESIGN.md).
-///
-/// Use só dentro de `lib/app/theme/`. Widgets leem as cores pelo
-/// `ColorScheme` do tema ou pela extensão `AppPalette` (`context.palette`).
 abstract final class AppColors {
-  // Tema claro: base
   static const primary = Color(0xFF24216E);
   static const primaryDark = Color(0xFF1A1854);
   static const brand = Color(0xFFE2262C);
@@ -25,7 +20,6 @@ abstract final class AppColors {
   static const onPendingCounter = Color(0xFF3D2600);
   static const onPrimary = Color(0xFFFFFFFF);
 
-  // Badges de sincronização (R7)
   static const syncedBg = Color(0xFFE3F3EA);
   static const syncedFg = Color(0xFF136B42);
   static const pendingBg = Color(0xFFFFF0D4);
@@ -33,7 +27,6 @@ abstract final class AppColors {
   static const conflictBg = Color(0xFFFCE5E3);
   static const conflictFg = Color(0xFFA3221A);
 
-  // Chips de status do pedido
   static const draftBg = Color(0xFFEEF0F6);
   static const draftFg = Color(0xFF3E4258);
   static const sentBg = Color(0xFFE7E6F7);
@@ -41,7 +34,6 @@ abstract final class AppColors {
   static const invoicedBg = Color(0xFF24216E);
   static const invoicedFg = Color(0xFFFFFFFF);
 
-  // Avisos
   static const infoBg = Color(0xFFF1F2FA);
   static const infoBorder = Color(0xFFDCDFEF);
   static const infoFg = Color(0xFF24216E);
@@ -53,7 +45,6 @@ abstract final class AppColors {
   static const errorFg = Color(0xFF8C1D16);
   static const diffBg = Color(0xFFFFF4DE);
 
-  // Tema escuro (prévia)
   static const darkBackground = Color(0xFF11122A);
   static const darkSurface = Color(0xFF1B1C38);
   static const darkBorder = Color(0xFF2A2C4A);
@@ -68,7 +59,6 @@ abstract final class AppColors {
   static const darkPendingFg = Color(0xFFFFC870);
   static const darkSyncedBg = Color(0xFF173A2A);
   static const darkSyncedFg = Color(0xFF7DDBA8);
-  // Conflito no escuro: mesmo padrão (fundo escuro saturado, texto claro).
   static const darkConflictBg = Color(0xFF45191A);
   static const darkConflictFg = Color(0xFFFF9C94);
   static const darkInfoBg = Color(0xFF22234A);
