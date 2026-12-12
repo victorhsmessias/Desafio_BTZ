@@ -118,9 +118,11 @@ void main() {
       expect(find.text('Novo pedido'), findsNothing);
 
       await tester.tap(find.text('Criar primeiro pedido'));
-      await settle(tester, frames: 2);
+      await settle(tester);
 
-      expect(find.text('Criação de pedidos em breve.'), findsOneWidget);
+      // Abre o formulário de novo pedido.
+      expect(find.text('Novo pedido'), findsOneWidget);
+      expect(find.text('Salvar pedido'), findsOneWidget);
     },
   );
 

@@ -2,14 +2,18 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:material_ui/material_ui.dart' show ButtonStyleButton;
 import 'package:mocktail/mocktail.dart';
 import 'package:pedidos_em_campo/app/router.dart';
 import 'package:pedidos_em_campo/core/database/app_database.dart';
 import 'package:pedidos_em_campo/core/network/api_exception.dart';
 import 'package:pedidos_em_campo/core/utils/formatters.dart';
+import 'package:pedidos_em_campo/features/auth/domain/auth_user.dart';
 import 'package:pedidos_em_campo/features/orders/data/models/order_dto.dart';
 import 'package:pedidos_em_campo/features/orders/data/orders_repository.dart';
+import 'package:pedidos_em_campo/features/orders/domain/order_failures.dart';
 import 'package:pedidos_em_campo/features/orders/domain/order_status.dart';
+import 'package:pedidos_em_campo/features/orders/presentation/order_error_messages.dart';
 import 'package:pedidos_em_campo/features/orders/presentation/orders_page.dart';
 
 import '../../../helpers/order_fixtures.dart';
@@ -40,13 +44,27 @@ void main() {
   });
   tearDown(() => db.close());
 
-  OrderDto withItems() =>
-      orderDto(1, totalCents: _total, items: const [coffee, sugar]);
+  OrderDto withItems({
+    OrderStatus status = OrderStatus.draft,
+    int version = 1,
+  }) => orderDto(
+    1,
+    status: status,
+    version: version,
+    totalCents: _total,
+    items: const [coffee, sugar],
+  );
 
   /// Grava no banco o pedido `srv-1` (`local-1`) como veio da lista; com
   /// [itemsCached], também o detalhe com os itens. Grava ainda o cliente e
-  /// os produtos no cache do catálogo.
-  Future<void> seed(WidgetTester tester, {bool itemsCached = false}) async {
+  /// os produtos no cache do catálogo. [owner] é o usuário logado dono do
+  /// cache.
+  Future<void> seed(
+    WidgetTester tester, {
+    bool itemsCached = false,
+    OrderStatus status = OrderStatus.draft,
+    AuthUser owner = seller,
+  }) async {
     await tester.runAsync(() async {
       final seedApi = MockOrdersApi();
       when(
@@ -55,19 +73,19 @@ void main() {
           perPage: any(named: 'perPage'),
           status: any(named: 'status'),
         ),
-      ).thenAnswer((_) async => pageOf([orderDto(1, totalCents: _total)]));
-      when(() => seedApi.get('srv-1')).thenAnswer((_) async => withItems());
+      ).thenAnswer(
+        (_) async => pageOf([orderDto(1, status: status, totalCents: _total)]),
+      );
+      when(() => seedApi.get('srv-1'))
+          .thenAnswer((_) async => withItems(status: status));
       final repository = OrdersRepository(
         api: seedApi,
         db: db,
         newId: sequentialIds(),
       );
-      await repository.fetchPage(ownerUuid: seller.uuid, page: 1);
+      await repository.fetchPage(ownerUuid: owner.uuid, page: 1);
       if (itemsCached) {
-        await repository.fetchDetail(
-          ownerUuid: seller.uuid,
-          localId: 'local-1',
-        );
+        await repository.fetchDetail(ownerUuid: owner.uuid, localId: 'local-1');
       }
 
       await db
@@ -102,15 +120,19 @@ void main() {
     });
   }
 
-  Future<void> pumpDetail(WidgetTester tester, {String localId = 'local-1'}) =>
-      pumpOrdersApp(
-        tester,
-        db: db,
-        ordersApi: api,
-        catalogApi: catalog,
-        now: now,
-        initialLocation: AppRoutes.orderDetailPath(localId),
-      );
+  Future<void> pumpDetail(
+    WidgetTester tester, {
+    String localId = 'local-1',
+    AuthUser user = seller,
+  }) => pumpOrdersApp(
+    tester,
+    db: db,
+    ordersApi: api,
+    catalogApi: catalog,
+    now: now,
+    user: user,
+    initialLocation: AppRoutes.orderDetailPath(localId),
+  );
 
   testWidgets(
     'mostra itens com "SKU · qtd × preço", cidade/UF do cliente, observação '
@@ -291,4 +313,304 @@ void main() {
       verifyNever(() => api.get(any()));
     },
   );
+
+  group('ações', () {
+    /// Botão (Outlined/Filled) com o rótulo [label].
+    Finder button(String label) => find.ancestor(
+      of: find.text(label),
+      matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
+    );
+
+    bool isEnabled(WidgetTester tester, String label) =>
+        tester.widget<ButtonStyleButton>(button(label)).enabled;
+
+    testWidgets(
+      'vendedor com rascunho vê "Editar" e "Enviar pedido" habilitados e não '
+      'vê "Faturar pedido"',
+      (tester) async {
+        await seed(tester, itemsCached: true);
+        when(() => api.get('srv-1')).thenAnswer((_) async => withItems());
+
+        await pumpDetail(tester);
+        await settle(tester);
+
+        expect(button('Editar'), findsOneWidget);
+        expect(button('Enviar pedido'), findsOneWidget);
+        expect(isEnabled(tester, 'Editar'), isTrue);
+        expect(isEnabled(tester, 'Enviar pedido'), isTrue);
+        expect(find.text('Faturar pedido'), findsNothing);
+        expect(find.byTooltip('Mais opções'), findsOneWidget);
+      },
+    );
+
+    testWidgets('admin com pedido enviado vê só "Faturar pedido"', (
+      tester,
+    ) async {
+      await seed(
+        tester,
+        itemsCached: true,
+        status: OrderStatus.sent,
+        owner: admin,
+      );
+      when(() => api.get('srv-1'))
+          .thenAnswer((_) async => withItems(status: OrderStatus.sent));
+
+      await pumpDetail(tester, user: admin);
+      await settle(tester);
+
+      expect(find.text('Enviado'), findsOneWidget);
+      expect(button('Faturar pedido'), findsOneWidget);
+      expect(isEnabled(tester, 'Faturar pedido'), isTrue);
+      expect(find.text('Editar'), findsNothing);
+      expect(find.text('Enviar pedido'), findsNothing);
+      expect(find.byTooltip('Mais opções'), findsNothing);
+    });
+
+    testWidgets(
+      'vendedor com pedido enviado não vê nenhum botão de ação, só o total',
+      (tester) async {
+        await seed(tester, itemsCached: true, status: OrderStatus.sent);
+        when(() => api.get('srv-1'))
+            .thenAnswer((_) async => withItems(status: OrderStatus.sent));
+
+        await pumpDetail(tester);
+        await settle(tester);
+
+        expect(find.text('Enviado'), findsOneWidget);
+        expect(find.text('Total'), findsOneWidget);
+        expect(find.text('Editar'), findsNothing);
+        expect(find.text('Enviar pedido'), findsNothing);
+        expect(find.text('Faturar pedido'), findsNothing);
+        expect(find.byTooltip('Mais opções'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      '"Editar" fica desabilitado quando os itens não estão no aparelho',
+      (tester) async {
+        await seed(tester);
+        when(() => api.get('srv-1'))
+            .thenAnswer((_) async => throw _networkError);
+
+        await pumpDetail(tester);
+        await settle(tester);
+
+        expect(find.text('Não foi possível carregar os itens'), findsOneWidget);
+        expect(button('Editar'), findsOneWidget);
+        expect(isEnabled(tester, 'Editar'), isFalse);
+        // Enviar não depende dos itens.
+        expect(isEnabled(tester, 'Enviar pedido'), isTrue);
+      },
+    );
+
+    testWidgets(
+      '"Enviar pedido" confirma, chama a API com a version e mostra "Enviado"',
+      (tester) async {
+        await seed(tester, itemsCached: true);
+        when(() => api.get('srv-1')).thenAnswer((_) async => withItems());
+        when(() => api.changeStatus('srv-1', OrderStatus.sent, version: 1))
+            .thenAnswer(
+              (_) async => withItems(status: OrderStatus.sent, version: 2),
+            );
+
+        await pumpDetail(tester);
+        await settle(tester);
+        expect(find.text('Rascunho'), findsOneWidget);
+
+        await tester.tap(find.text('Enviar pedido'));
+        await settle(tester);
+
+        expect(find.text('Enviar pedido?'), findsOneWidget);
+        verifyNever(
+          () => api.changeStatus(any(), any(), version: any(named: 'version')),
+        );
+
+        await tester.tap(find.text('Enviar'));
+        await settle(tester);
+
+        verify(() => api.changeStatus('srv-1', OrderStatus.sent, version: 1))
+            .called(1);
+        expect(find.text('Enviar pedido?'), findsNothing);
+        expect(find.text('Enviado'), findsOneWidget);
+        expect(find.text('Rascunho'), findsNothing);
+        expect(find.text('Pedido enviado.'), findsOneWidget);
+        // Enviado: o vendedor não tem mais ações.
+        expect(find.text('Enviar pedido'), findsNothing);
+        expect(find.text('Editar'), findsNothing);
+
+        final row = await tester.runAsync(
+          () => db.select(db.orders).getSingle(),
+        );
+        expect(row!.status, OrderStatus.sent);
+        expect(row.version, 2);
+      },
+    );
+
+    testWidgets('"Cancelar" no diálogo de envio não chama a API', (
+      tester,
+    ) async {
+      await seed(tester, itemsCached: true);
+      when(() => api.get('srv-1')).thenAnswer((_) async => withItems());
+
+      await pumpDetail(tester);
+      await settle(tester);
+
+      await tester.tap(find.text('Enviar pedido'));
+      await settle(tester);
+      await tester.tap(find.text('Cancelar'));
+      await settle(tester);
+
+      expect(find.text('Enviar pedido?'), findsNothing);
+      expect(find.text('Rascunho'), findsOneWidget);
+      verifyNever(
+        () => api.changeStatus(any(), any(), version: any(named: 'version')),
+      );
+    });
+
+    testWidgets(
+      '409 ao enviar mostra a mensagem de conflito e a versão do servidor',
+      (tester) async {
+        await seed(tester, itemsCached: true);
+        var gets = 0;
+        // Primeira leitura (abertura): versão 1; releitura após o 409: o
+        // pedido mudou no servidor (versão 2, ainda rascunho → E35).
+        when(() => api.get('srv-1')).thenAnswer(
+          (_) async => gets++ == 0 ? withItems() : withItems(version: 2),
+        );
+        when(() => api.changeStatus('srv-1', OrderStatus.sent, version: 1))
+            .thenThrow(
+              const ApiException(
+                kind: ApiErrorKind.http,
+                statusCode: 409,
+                message: 'Versão desatualizada.',
+              ),
+            );
+
+        await pumpDetail(tester);
+        await settle(tester);
+
+        await tester.tap(find.text('Enviar pedido'));
+        await settle(tester);
+        await tester.tap(find.text('Enviar'));
+        await settle(tester);
+
+        expect(
+          find.text(
+            orderErrorMessage(
+              const OrderConflictException(
+                localId: 'local-1',
+                kind: OrderConflictKind.staleVersion,
+              ),
+            ),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Pedido enviado.'), findsNothing);
+        expect(find.text('Rascunho'), findsOneWidget);
+        // As ações voltam a ficar disponíveis.
+        expect(isEnabled(tester, 'Enviar pedido'), isTrue);
+
+        final row = await tester.runAsync(
+          () => db.select(db.orders).getSingle(),
+        );
+        expect(row!.version, 2);
+      },
+    );
+
+    testWidgets('admin fatura o pedido enviado: confirma, chama a API e mostra '
+        '"Faturado"', (tester) async {
+      await seed(
+        tester,
+        itemsCached: true,
+        status: OrderStatus.sent,
+        owner: admin,
+      );
+      when(() => api.get('srv-1'))
+          .thenAnswer((_) async => withItems(status: OrderStatus.sent));
+      when(() => api.changeStatus('srv-1', OrderStatus.invoiced, version: 1))
+          .thenAnswer(
+            (_) async => withItems(status: OrderStatus.invoiced, version: 2),
+          );
+
+      await pumpDetail(tester, user: admin);
+      await settle(tester);
+
+      await tester.tap(find.text('Faturar pedido'));
+      await settle(tester);
+      expect(find.text('Faturar pedido?'), findsOneWidget);
+
+      await tester.tap(find.text('Faturar'));
+      await settle(tester);
+
+      verify(() => api.changeStatus('srv-1', OrderStatus.invoiced, version: 1))
+          .called(1);
+      expect(find.text('Faturado'), findsOneWidget);
+      expect(find.text('Pedido faturado.'), findsOneWidget);
+      expect(find.text('Faturar pedido'), findsNothing);
+    });
+
+    testWidgets(
+      '"Mais opções" → "Excluir pedido" confirma, chama a API com a version e '
+      'volta para a lista',
+      (tester) async {
+        await seed(tester, itemsCached: true);
+        when(() => api.get('srv-1')).thenAnswer((_) async => withItems());
+        when(() => api.delete('srv-1', version: 1)).thenAnswer((_) async {});
+        when(
+          () => api.list(
+            page: any(named: 'page'),
+            perPage: any(named: 'perPage'),
+            status: any(named: 'status'),
+          ),
+        ).thenAnswer((_) async => pageOf(const []));
+
+        await pumpDetail(tester);
+        await settle(tester);
+
+        await tester.tap(find.byTooltip('Mais opções'));
+        await settle(tester);
+        await tester.tap(find.text('Excluir pedido'));
+        await settle(tester);
+
+        expect(find.text('Excluir rascunho?'), findsOneWidget);
+        verifyNever(() => api.delete(any(), version: any(named: 'version')));
+
+        await tester.tap(find.text('Excluir'));
+        await settle(tester);
+
+        verify(() => api.delete('srv-1', version: 1)).called(1);
+        expect(find.byType(OrdersPage), findsOneWidget);
+        expect(find.text('Pedido excluído.'), findsOneWidget);
+        final remaining = await tester.runAsync(
+          () => db.select(db.orders).get(),
+        );
+        expect(remaining, isEmpty);
+      },
+    );
+
+    testWidgets('falha de rede ao excluir avisa e mantém o pedido na tela', (
+      tester,
+    ) async {
+      await seed(tester, itemsCached: true);
+      when(() => api.get('srv-1')).thenAnswer((_) async => withItems());
+      when(() => api.delete('srv-1', version: 1)).thenThrow(_networkError);
+
+      await pumpDetail(tester);
+      await settle(tester);
+
+      await tester.tap(find.byTooltip('Mais opções'));
+      await settle(tester);
+      await tester.tap(find.text('Excluir pedido'));
+      await settle(tester);
+      await tester.tap(find.text('Excluir'));
+      await settle(tester);
+
+      expect(find.text(orderErrorMessage(_networkError)), findsOneWidget);
+      expect(find.text('Pedido excluído.'), findsNothing);
+      expect(find.byType(OrdersPage), findsNothing);
+      expect(find.text('Cliente 1 Ltda'), findsOneWidget);
+      final remaining = await tester.runAsync(() => db.select(db.orders).get());
+      expect(remaining, hasLength(1));
+    });
+  });
 }
