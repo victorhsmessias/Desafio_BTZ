@@ -378,18 +378,21 @@ class _FormBody extends StatelessWidget {
           ),
         const SizedBox(height: AppSpacing.xl),
         const _SectionLabel('Observação'),
-        TextField(
-          controller: notes,
-          enabled: enabled,
-          minLines: 3,
-          maxLines: 6,
-          maxLength: Order.maxNotesLength,
-          textCapitalization: TextCapitalization.sentences,
-          decoration: InputDecoration(
-            hintText: 'Ex.: entregar pela manhã',
-            errorText: errors.notes,
+        Semantics(
+          label: 'Observação',
+          child: TextField(
+            controller: notes,
+            enabled: enabled,
+            minLines: 3,
+            maxLines: 6,
+            maxLength: Order.maxNotesLength,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: InputDecoration(
+              hintText: 'Ex.: entregar pela manhã',
+              errorText: errors.notes,
+            ),
+            onChanged: onNotes,
           ),
-          onChanged: onNotes,
         ),
       ],
     );
@@ -453,61 +456,68 @@ class _CustomerCard extends StatelessWidget {
             ?location,
           ].where((s) => s.isNotEmpty).join(' · ');
 
-    return Card(
-      shape: hasError
-          ? RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(AppRadius.card),
-              side: BorderSide(color: scheme.error, width: 1.5),
-            )
-          : null,
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.lg),
-          child: Row(
-            children: [
-              ExcludeSemantics(
-                child: Container(
-                  width: _iconBox,
-                  height: _iconBox,
-                  decoration: BoxDecoration(
-                    color: palette.statusSent.background,
-                    borderRadius: BorderRadius.circular(AppRadius.button),
-                  ),
-                  child: Icon(
-                    customer == null
-                        ? Icons.person_search_outlined
-                        : Icons.store_mall_directory_outlined,
-                    color: palette.statusSent.foreground,
-                  ),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      customer?.name ?? 'Escolher cliente',
-                      style: text.item,
+    return MergeSemantics(
+      child: Semantics(
+        button: true,
+        enabled: onTap != null,
+        hint: customer == null ? null : 'Toque para trocar o cliente',
+        child: Card(
+          shape: hasError
+              ? RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppRadius.card),
+                  side: BorderSide(color: scheme.error, width: 1.5),
+                )
+              : null,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              child: Row(
+                children: [
+                  ExcludeSemantics(
+                    child: Container(
+                      width: _iconBox,
+                      height: _iconBox,
+                      decoration: BoxDecoration(
+                        color: palette.statusSent.background,
+                        borderRadius: BorderRadius.circular(AppRadius.button),
+                      ),
+                      child: Icon(
+                        customer == null
+                            ? Icons.person_search_outlined
+                            : Icons.store_mall_directory_outlined,
+                        color: palette.statusSent.foreground,
+                      ),
                     ),
-                    if (subtitle.isNotEmpty)
-                      Text(subtitle, style: text.caption),
-                  ],
-                ),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              if (customer == null)
-                Icon(Icons.chevron_right, color: palette.textSecondary)
-              else
-                ExcludeSemantics(
-                  child: Text(
-                    'Trocar',
-                    style: text.labelLarge?.copyWith(color: scheme.primary),
                   ),
-                ),
-            ],
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          customer?.name ?? 'Escolher cliente',
+                          style: text.item,
+                        ),
+                        if (subtitle.isNotEmpty)
+                          Text(subtitle, style: text.caption),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  if (customer == null)
+                    Icon(Icons.chevron_right, color: palette.textSecondary)
+                  else
+                    ExcludeSemantics(
+                      child: Text(
+                        'Trocar',
+                        style: text.labelLarge?.copyWith(color: scheme.primary),
+                      ),
+                    ),
+                ],
+              ),
+            ),
           ),
         ),
       ),

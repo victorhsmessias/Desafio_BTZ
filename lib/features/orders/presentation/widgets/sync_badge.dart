@@ -21,42 +21,47 @@ class SyncBadge extends StatelessWidget {
         Icons.warning_amber_rounded,
       ),
     };
-    final badge = Semantics(
+    final badge = Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.sm,
+        vertical: AppSpacing.xs + 1,
+      ),
+      decoration: BoxDecoration(
+        color: tone.background,
+        borderRadius: BorderRadius.circular(AppRadius.chip),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 16, color: tone.foreground),
+          const SizedBox(width: AppSpacing.xs),
+          Text(
+            status.label,
+            style: Theme.of(context).textTheme.labelMedium
+                ?.copyWith(color: tone.foreground),
+          ),
+        ],
+      ),
+    );
+    return Semantics(
+      container: onTap != null,
       label: 'Sincronização: ${status.label}',
       button: onTap == null ? null : true,
       onTap: onTap,
       excludeSemantics: true,
-      child: Container(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.sm,
-          vertical: AppSpacing.xs + 1,
-        ),
-        decoration: BoxDecoration(
-          color: tone.background,
-          borderRadius: BorderRadius.circular(AppRadius.chip),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 16, color: tone.foreground),
-            const SizedBox(width: AppSpacing.xs),
-            Text(
-              status.label,
-              style: Theme.of(context).textTheme.labelMedium
-                  ?.copyWith(color: tone.foreground),
+      child: onTap == null
+          ? badge
+          : GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onTap,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  minWidth: AppSizes.minTouch,
+                  minHeight: AppSizes.minTouch,
+                ),
+                child: Center(widthFactor: 1, heightFactor: 1, child: badge),
+              ),
             ),
-          ],
-        ),
-      ),
-    );
-    if (onTap == null) return badge;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: AppSizes.minTouch),
-        child: Center(widthFactor: 1, heightFactor: 1, child: badge),
-      ),
     );
   }
 }

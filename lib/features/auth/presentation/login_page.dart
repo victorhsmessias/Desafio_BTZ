@@ -333,11 +333,13 @@ class _LoginFieldState extends State<_LoginField> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          widget.label,
-          style: text.body.copyWith(
-            color: palette.label,
-            fontWeight: FontWeight.w600,
+        ExcludeSemantics(
+          child: Text(
+            widget.label,
+            style: text.body.copyWith(
+              color: palette.label,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ),
         const SizedBox(height: AppSpacing.sm),
@@ -347,38 +349,41 @@ class _LoginFieldState extends State<_LoginField> {
             borderRadius: radius,
             boxShadow: _focused ? AppShadows.focusHalo(scheme.primary) : null,
           ),
-          child: TextFormField(
-            controller: widget.controller,
-            focusNode: _focus,
-            enabled: widget.enabled,
-            obscureText: widget.obscureText,
-            keyboardType: widget.keyboardType,
-            textInputAction: widget.textInputAction,
-            autofillHints: widget.autofillHints,
-            autocorrect: false,
-            enableSuggestions: !widget.obscureText,
-            inputFormatters: widget.keyboardType == TextInputType.emailAddress
-                ? [FilteringTextInputFormatter.deny(RegExp(r'\s'))]
-                : null,
-            style: text.body,
-            validator: widget.validator,
-            onChanged: widget.onChanged,
-            onFieldSubmitted: widget.onSubmitted,
-            decoration: InputDecoration(
-              hintText: widget.hint,
-              errorText: widget.errorText,
-              prefixIcon: Icon(widget.icon),
-              suffixIcon: widget.suffix,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.lg,
-                vertical: AppSpacing.lg,
+          child: Semantics(
+            label: widget.label,
+            child: TextFormField(
+              controller: widget.controller,
+              focusNode: _focus,
+              enabled: widget.enabled,
+              obscureText: widget.obscureText,
+              keyboardType: widget.keyboardType,
+              textInputAction: widget.textInputAction,
+              autofillHints: widget.autofillHints,
+              autocorrect: false,
+              enableSuggestions: !widget.obscureText,
+              inputFormatters: widget.keyboardType == TextInputType.emailAddress
+                  ? [FilteringTextInputFormatter.deny(RegExp(r'\s'))]
+                  : null,
+              style: text.body,
+              validator: widget.validator,
+              onChanged: widget.onChanged,
+              onFieldSubmitted: widget.onSubmitted,
+              decoration: InputDecoration(
+                hintText: widget.hint,
+                errorText: widget.errorText,
+                prefixIcon: Icon(widget.icon),
+                suffixIcon: widget.suffix,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.lg,
+                  vertical: AppSpacing.lg,
+                ),
+                border: border(palette.inputBorderLogin),
+                enabledBorder: border(palette.inputBorderLogin),
+                disabledBorder: border(palette.divider),
+                focusedBorder: border(scheme.primary, 2),
+                errorBorder: border(scheme.error),
+                focusedErrorBorder: border(scheme.error, 2),
               ),
-              border: border(palette.inputBorderLogin),
-              enabledBorder: border(palette.inputBorderLogin),
-              disabledBorder: border(palette.divider),
-              focusedBorder: border(scheme.primary, 2),
-              errorBorder: border(scheme.error),
-              focusedErrorBorder: border(scheme.error, 2),
             ),
           ),
         ),

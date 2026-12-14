@@ -22,6 +22,7 @@ class SyncButton extends StatelessWidget {
     final onPrimary = Theme.of(context).colorScheme.onPrimary;
     final counter = context.palette.pendingCounter;
     final label = switch (pending) {
+      > 0 when syncing => 'Sincronizando…',
       0 => 'Sincronizar agora',
       1 => 'Sincronizar agora, 1 pedido pendente',
       _ => 'Sincronizar agora, $pending pedidos pendentes',

@@ -16,6 +16,7 @@ import 'package:pedidos_em_campo/features/orders/domain/order_input.dart';
 import 'package:pedidos_em_campo/features/orders/domain/order_status.dart';
 import 'package:pedidos_em_campo/features/orders/presentation/order_conflict_page.dart';
 import 'package:pedidos_em_campo/features/orders/presentation/order_detail_page.dart';
+import 'package:pedidos_em_campo/features/orders/presentation/order_error_messages.dart';
 import 'package:pedidos_em_campo/features/orders/presentation/widgets/orders_header.dart';
 import 'package:pedidos_em_campo/features/orders/presentation/widgets/orders_skeleton.dart';
 import 'package:pedidos_em_campo/features/orders/presentation/widgets/sync_button.dart';
@@ -197,6 +198,89 @@ void main() {
       ).called(2);
     },
   );
+
+  for (final (cause, error, message) in [
+    (
+      'o servidor falha (500)',
+      httpError(500),
+      'O servidor está com problemas. Tente de novo em instantes.',
+    ),
+    (
+      'o servidor falha (503)',
+      httpError(503),
+      'O servidor está com problemas. Tente de novo em instantes.',
+    ),
+    (
+      'não há rede',
+      _networkError,
+      'Ainda não há pedidos salvos no aparelho. Confira a conexão e tente de '
+          'novo.',
+    ),
+    (
+      'a API não responde a tempo',
+      const ApiException(kind: ApiErrorKind.timeout),
+      'Ainda não há pedidos salvos no aparelho. Confira a conexão e tente de '
+          'novo.',
+    ),
+  ]) {
+    testWidgets('primeira carga sem nada salvo, quando $cause: a mensagem diz '
+        'a causa', (tester) async {
+      answerPage(1, () => throw error);
+
+      await pumpPage(tester);
+      await settle(tester);
+
+      expect(find.text('Não foi possível carregar'), findsOneWidget);
+      expect(find.text(message), findsOneWidget);
+      expect(
+        find.byIcon(
+          isOfflineError(error) ? Icons.wifi_off_rounded : Icons.error_outline,
+        ),
+        findsOneWidget,
+      );
+    });
+  }
+
+  for (final (count, label) in [
+    (1, 'Rascunho, 1 pedido'),
+    (2, 'Rascunho, 2 pedidos'),
+  ]) {
+    testWidgets('chip de filtro pelo leitor de tela: o toque troca o filtro e '
+        'ele diz "$label"', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final drafts = orderDtos(1, count);
+      answerPage(
+        1,
+        () => pageOf([...drafts, orderDto(9, status: OrderStatus.sent)]),
+      );
+      answerPage(1, () => pageOf(drafts), status: OrderStatus.draft);
+      await pumpPage(tester);
+      await settle(tester);
+      expect(
+        find.semantics.byLabel('Todos, ${count + 1} pedidos'),
+        isSemantics(isButton: true, isSelected: true, hasTapAction: true),
+      );
+      expect(
+        find.semantics.byLabel('Rascunho'),
+        isSemantics(isButton: true, isSelected: false, hasTapAction: true),
+      );
+
+      tester.semantics.tap(find.semantics.byLabel('Rascunho'));
+      await settle(tester);
+
+      expect(
+        find.semantics.byLabel(label),
+        isSemantics(isButton: true, isSelected: true, hasTapAction: true),
+      );
+      expect(
+        find.semantics.byLabel('Todos'),
+        isSemantics(isButton: true, isSelected: false, hasTapAction: true),
+      );
+      expect(find.text('Cliente 9 Ltda'), findsNothing);
+      expect(find.text('Cliente 1 Ltda'), findsOneWidget);
+      semantics.dispose();
+    });
+  }
 
   testWidgets(
     'erro ao carregar a próxima página mostra o rodapé com retry e mantém os '
@@ -383,6 +467,32 @@ void main() {
           status: any(named: 'status'),
         ),
       ).called(1);
+    },
+  );
+
+  testWidgets(
+    'busca sem resultado no aparelho oferece buscar nas próximas páginas',
+    (tester) async {
+      final firstPage = Completer<Paged<OrderDto>>();
+      answerPage(1, () => firstPage.future);
+      answerPage(
+        2,
+        () => pageOf(orderDtos(3, 4), current: 2, last: 2, total: 4),
+      );
+
+      await pumpPage(tester);
+      await settle(tester, frames: 3);
+      await tester.enterText(find.byType(TextField), 'cliente 4');
+      await tester.pump(const Duration(milliseconds: 300));
+      firstPage.complete(pageOf(orderDtos(1, 2), last: 2, total: 4));
+      await settle(tester);
+
+      expect(find.text('Nenhum pedido encontrado'), findsOneWidget);
+      await tester.tap(find.text('Buscar em mais pedidos'));
+      await settle(tester);
+
+      expect(find.text('Cliente 4 Ltda'), findsOneWidget);
+      expect(find.text('Nenhum pedido encontrado'), findsNothing);
     },
   );
 

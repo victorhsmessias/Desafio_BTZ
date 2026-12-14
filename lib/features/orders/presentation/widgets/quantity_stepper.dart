@@ -98,40 +98,46 @@ class _QuantityStepperState extends State<QuantityStepper> {
                 : () => widget.onChanged(widget.value - 1),
             icon: Icon(atMin ? Icons.delete_outline : Icons.remove),
           ),
-          Container(
-            width: _fieldWidth,
-            color: scheme.surface,
-            alignment: Alignment.center,
-            child: Semantics(
-              label: 'Quantidade de ${widget.productName}',
-              child: TextField(
-                controller: _controller,
-                focusNode: _focus,
-                enabled: widget.enabled,
-                textAlign: TextAlign.center,
-                keyboardType: TextInputType.number,
-                textInputAction: TextInputAction.done,
-                inputFormatters: [
-                  FilteringTextInputFormatter.digitsOnly,
-                  LengthLimitingTextInputFormatter(
-                    '${OrderItem.maxQuantity}'.length,
+          Semantics(
+            container: true,
+            label: 'Quantidade de ${widget.productName}',
+            child: GestureDetector(
+              excludeFromSemantics: true,
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.enabled ? _focus.requestFocus : null,
+              child: Container(
+                width: _fieldWidth,
+                color: scheme.surface,
+                alignment: Alignment.center,
+                child: TextField(
+                  controller: _controller,
+                  focusNode: _focus,
+                  enabled: widget.enabled,
+                  textAlign: TextAlign.center,
+                  keyboardType: TextInputType.number,
+                  textInputAction: TextInputAction.done,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(
+                      '${OrderItem.maxQuantity}'.length,
+                    ),
+                  ],
+                  style: text.body.copyWith(
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
-                ],
-                style: text.body.copyWith(
-                  fontWeight: FontWeight.w700,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    filled: false,
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    disabledBorder: InputBorder.none,
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                  onChanged: _typed,
+                  onSubmitted: (_) => _focus.unfocus(),
                 ),
-                decoration: const InputDecoration(
-                  isDense: true,
-                  filled: false,
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  disabledBorder: InputBorder.none,
-                  contentPadding: EdgeInsets.zero,
-                ),
-                onChanged: _typed,
-                onSubmitted: (_) => _focus.unfocus(),
               ),
             ),
           ),

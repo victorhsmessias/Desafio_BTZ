@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -233,4 +234,34 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('administrador'), findsNothing);
   });
+
+  for (final (state, email, password) in [
+    ('vazios', '', ''),
+    ('preenchidos', 'bia@teste.com', 'senha123'),
+  ]) {
+    testWidgets('campos $state: o rótulo fica no próprio nó do campo de '
+        'texto', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pumpLogin(tester);
+      await tester.enterText(field('E-mail'), email);
+      await tester.enterText(field('Senha'), password);
+      await tester.pump();
+
+      final fields = find.semantics.byFlag(SemanticsFlag.isTextField);
+      expect(fields.evaluate().map((node) => node.label.split('\n').first), [
+        'E-mail',
+        'Senha',
+      ]);
+      expect(fields.evaluate().first.value, email);
+      for (final label in ['E-mail', 'Senha']) {
+        expect(
+          find.semantics.byPredicate(
+            (node) => node.label.split('\n').contains(label),
+          ),
+          findsOne,
+        );
+      }
+      semantics.dispose();
+    });
+  }
 }

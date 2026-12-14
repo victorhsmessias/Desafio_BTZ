@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -548,6 +549,43 @@ void main() {
         verifyNever(() => api.get(any()));
       });
     }
+
+    testWidgets('em conflito, o badge é o seu próprio nó para o leitor de '
+        'tela, e o toque nele abre a tela de conflito', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final localId = (await tester.runAsync(
+        () => seedConflict(
+          db,
+          base: orderDto(1, items: const [coffee]),
+          change: (r, id) => r.updateOrder(
+            ownerUuid: seller.uuid,
+            localId: id,
+            input: coffeeInput(2),
+          ),
+          error: httpError(409),
+          server: orderDto(1, version: 2, items: const [sugar]),
+        ),
+      ))!;
+      await pumpDetail(tester, localId: localId);
+      await settle(tester);
+
+      final badge = find.semantics.byPredicate(
+        (node) =>
+            !node.isMergedIntoParent &&
+            node.getSemanticsData().label.contains('Sincronização: Conflito') &&
+            node.getSemanticsData().hasAction(SemanticsAction.tap),
+      );
+      expect(badge, findsOne);
+      expect(
+        badge.evaluate().single.getSemanticsData().label,
+        'Sincronização: Conflito',
+      );
+
+      tester.semantics.tap(badge);
+      await settle(tester);
+      expect(find.byType(OrderConflictPage), findsOneWidget);
+      semantics.dispose();
+    });
 
     testWidgets('sem conflito, o badge não é tocável', (tester) async {
       await seed(tester, itemsCached: true);
