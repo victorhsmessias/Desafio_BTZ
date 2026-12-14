@@ -15,9 +15,7 @@ Prints do app rodando no emulador Android, logado como vendedor.
 
 | Detalhe de um rascunho | Edição do pedido |
 | :---: | :---: |
-| <img src="docs/screenshots/detalhe.png" alt="Detalhe de um pedido em rascunho" width="250"> | <img src="docs/screenshots/formulario.png" alt="Formulário de edição do pedido" width="250"> |
-
-A tela de conflito aparece só com uma mudança feita fora do app; o passo a passo para provocá-la está em [Como testar offline e conflitos](#como-testar-offline-e-conflitos). As telas de referência do design estão em [`docs/design/`](docs/design/).
+| <img src="docs/screenshots/detalhe.png" alt="Detalhe de um pedido em rascunho" width="250"> | <img src="docs/screenshots/formulario.png" alt="Formulário de edição do pedido" width="250"> |     
 
 ## Como rodar
 
@@ -53,8 +51,6 @@ Copie o `.env.example` para `.env` e preencha:
 | `API_KEY` | A chave do passo 2 |
 | `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` | Administrador que o seed vai criar |
 | `SEED_SELLER_EMAIL`, `SEED_SELLER_PASSWORD` | Vendedor que o seed vai criar |
-
-Os e-mails e as senhas são à sua escolha. A senha precisa ter de 8 a 72 caracteres, com letra e número. O `.env` está no `.gitignore`.
 
 ### 4. Criar os dados de teste
 
@@ -115,8 +111,6 @@ O `PUT` substitui o pedido inteiro, então o corpo leva também o cliente e os i
 ```
 
 Para ver um pedido **recusado na validação**, crie no modo avião um pedido novo com um produto e exclua esse produto no Swagger (`DELETE /candidate/products/{uuid}`). Ao voltar a conexão, o app mostra "O servidor recusou este pedido", e **Corrigir pedido** abre o formulário com o erro. Rodar o seed de novo recria o produto.
-
-Enquanto um pedido está em conflito, os outros continuam sincronizando. O banner da lista leva direto ao conflito.
 
 ## Arquitetura
 
@@ -273,30 +267,3 @@ Os itens R1 a R12 estão descritos na [especificação](docs/SPEC.md#1-requisito
 | R11 | Testes de Notifier e Repository | `test/` | `orders_list_notifier_test`, `orders_repository_test` |
 | R12 | README | este arquivo | — |
 
-## Testes
-
-```bash
-flutter analyze
-flutter test
-```
-
-Não precisam de aparelho nem de `.env`. Só a primeira execução usa internet, para baixar o binário do SQLite. O banco roda em memória e os clientes da API são mocks, então repositórios e fila são testados contra SQLite de verdade.
-
-| Parte | O que os testes cobrem |
-| --- | --- |
-| Notifiers | Paginação, filtro, busca e erros da lista; formulário; sessão e vencimento do token |
-| Repositórios | Gravação offline, junção na fila, resolução de conflito, cache por usuário, falha no meio da gravação |
-| Sincronização | Cada resposta da tabela acima, backoff, pausa e retomada, mudanças feitas durante um envio, troca de usuário |
-| Migração | Esquema v1 → v2 e preservação dos dados |
-| Telas | Login, lista, detalhe, formulário e conflito, com estados vazios e de erro |
-| Acessibilidade | Área de toque de 44, rótulos para leitor de tela e contraste |
-
-## Limitações e próximos passos
-
-- **Pedido duplicado no reenvio.** É o risco do `POST` sem idempotência, descrito acima. O ideal é a API aceitar uma chave de idempotência; sem isso, o app poderia comparar o pedido com a primeira página antes de reenviar.
-- **Itens só depois de abrir.** A lista da API não traz os itens, então um pedido que nunca foi aberto com internet não pode ser editado offline. O próximo passo é baixar os detalhes dos rascunhos em segundo plano.
-- **Sem envio com o app fechado.** A fila sobe com o app aberto ou ao voltar para ele. Um agendador do sistema, como o WorkManager, resolveria.
-- **API key no binário.** Em produção, a chave ficaria em um backend.
-- **Busca no que está no aparelho.** A API não busca pedidos por texto; a lista oferece carregar mais páginas durante a busca.
-- **Tema escuro desligado.** As cores existem, mas o app usa só o tema claro, que é o das telas desenhadas.
-- **Publicação.** O build de release ainda usa a assinatura de debug, o `applicationId` de exemplo e o ícone padrão do Flutter.
