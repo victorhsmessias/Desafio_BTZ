@@ -1,4 +1,5 @@
 import '../../../core/network/api_exception.dart';
+import '../../auth/presentation/api_key_problem_notifier.dart';
 import '../domain/order_failures.dart';
 
 String orderErrorMessage(Object error) => switch (error) {
@@ -37,8 +38,7 @@ String orderErrorMessage(Object error) => switch (error) {
 
 String catalogErrorMessage(Object error) =>
     error is ApiException && error.isUnauthorized
-    ? 'A chave da API é inválida ou venceu. Ela vem da configuração do app '
-          '(.env); fale com o administrador.'
+    ? 'Chave da API inválida ou vencida. $apiKeyProblemHint'
     : orderErrorMessage(error);
 
 bool isOfflineError(Object error) =>

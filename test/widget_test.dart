@@ -148,6 +148,19 @@ void main() {
     storage.values[StorageKeys.authUser] = _userJson;
   }
 
+  void leaveAndResume(WidgetTester tester) {
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+  }
+
   testWidgets('sem sessão abre no login', (tester) async {
     await pumpApp(tester);
 
@@ -246,21 +259,43 @@ void main() {
     when(() => ordersApi.create(any())).thenAnswer((_) async => orderDto(1));
 
     network.up = true;
-    for (final state in [
-      AppLifecycleState.inactive,
-      AppLifecycleState.hidden,
-      AppLifecycleState.paused,
-      AppLifecycleState.hidden,
-      AppLifecycleState.inactive,
-      AppLifecycleState.resumed,
-    ]) {
-      tester.binding.handleAppLifecycleStateChanged(state);
-    }
+    leaveAndResume(tester);
     await tester.pumpAndSettle();
 
     verify(() => ordersApi.create(any())).called(1);
     expect(find.byType(OfflineBar), findsNothing);
     expect(find.text('Pendente'), findsNothing);
+  });
+
+  testWidgets('online, com o pedido em backoff, voltar do segundo plano envia '
+      'na hora', (tester) async {
+    saveSession();
+    final container = await pumpApp(tester);
+    when(() => ordersApi.create(any())).thenThrow(httpError(500));
+    await container
+        .read(ordersRepositoryProvider)
+        .createOrder(ownerUuid: 'u-1', input: coffeeInput(1));
+    await tester.pumpAndSettle();
+    verify(() => ordersApi.create(any())).called(1);
+    final waiting = await tester.runAsync(
+      () => db.select(db.syncQueue).getSingle(),
+    );
+    expect(waiting!.nextAttemptAt!.isAfter(now), isTrue);
+
+    await tester.pump(const Duration(minutes: 1));
+    await tester.pumpAndSettle();
+    verifyNever(() => ordersApi.create(any()));
+    expect(container.read(onlineProvider), isTrue);
+    expect(find.text('Pendente'), findsOneWidget);
+
+    when(() => ordersApi.create(any())).thenAnswer((_) async => orderDto(1));
+    leaveAndResume(tester);
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    verify(() => ordersApi.create(any())).called(1);
+    expect(find.text('Pendente'), findsNothing);
+    expect(await tester.runAsync(() => db.select(db.syncQueue).get()), isEmpty);
   });
 
   testWidgets('401 no envio leva ao login sem apagar o pedido nem a '

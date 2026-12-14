@@ -19,6 +19,7 @@ import '../../auth/presentation/api_key_problem_notifier.dart';
 import '../../auth/presentation/session_notifier.dart';
 import '../domain/order.dart';
 import 'order_conflict_notifier.dart';
+import 'order_error_messages.dart';
 import 'orders_list_entries.dart';
 import 'orders_list_notifier.dart';
 import 'pending_count_provider.dart';
@@ -258,16 +259,19 @@ class _OrdersPageState extends ConsumerState<OrdersPage> {
     final palette = context.palette;
 
     if (state.showFullError) {
+      final error = state.refreshError!;
+      final offline = isOfflineError(error);
       return RefreshIndicator(
         onRefresh: _refresh,
         child: ScrollableCenter(
           child: ListStateView(
-            icon: Icons.wifi_off_rounded,
+            icon: offline ? Icons.wifi_off_rounded : Icons.error_outline,
             tone: palette.syncConflict,
             title: 'Não foi possível carregar',
-            message:
-                'Ainda não há pedidos salvos no aparelho. Confira a conexão '
-                'e tente de novo.',
+            message: offline
+                ? 'Ainda não há pedidos salvos no aparelho. Confira a conexão '
+                      'e tente de novo.'
+                : orderErrorMessage(error),
             action: OutlinedButton.icon(
               onPressed: _notifier.refresh,
               icon: const Icon(Icons.refresh),
@@ -288,6 +292,9 @@ class _OrdersPageState extends ConsumerState<OrdersPage> {
                   tone: palette.statusSent,
                   title: 'Nenhum pedido encontrado',
                   message: 'Tente outro nome, CNPJ ou filtro.',
+                  action: state.query.trim().isEmpty
+                      ? null
+                      : _footer(state, online: online),
                 )
               : ListStateView(
                   icon: Icons.inventory_2_outlined,

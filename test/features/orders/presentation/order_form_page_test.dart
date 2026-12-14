@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:drift/drift.dart' show Value;
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart' show Column, TextField;
@@ -128,6 +129,68 @@ void main() {
     expect(find.text(Formatters.cents(0)), findsOneWidget);
     expect(find.text('Salvar pedido'), findsOneWidget);
   });
+
+  testWidgets(
+    'cartão do cliente: o leitor de tela anuncia um botão, com a dica '
+    'de trocar',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      FinderBase<SemanticsNode> announced(String name) =>
+          find.semantics.byPredicate(
+            (node) =>
+                !node.isMergedIntoParent &&
+                node.getSemanticsData().label.startsWith(name),
+          );
+      await seedCatalog(tester);
+      await pumpForm(tester);
+      await settle(tester);
+      expect(
+        announced('Escolher cliente'),
+        isSemantics(isButton: true, hasTapAction: true, hint: ''),
+      );
+
+      await pickCustomer(tester);
+
+      expect(
+        announced('Mercearia Dona Rosa Ltda'),
+        isSemantics(
+          isButton: true,
+          isEnabled: true,
+          hasTapAction: true,
+          hint: 'Toque para trocar o cliente',
+        ),
+      );
+      semantics.dispose();
+    },
+  );
+
+  for (final (state, typed) in [
+    ('vazia', ''),
+    ('preenchida', 'Entregar pela manhã'),
+  ]) {
+    testWidgets('observação $state: o rótulo fica no próprio nó do campo de '
+        'texto', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await seedCatalog(tester);
+      await pumpForm(tester);
+      await settle(tester);
+      await tester.enterText(find.byType(TextField), typed);
+      await settle(tester);
+
+      final field = find.semantics.byFlag(SemanticsFlag.isTextField);
+      expect(field, findsOne);
+      final node = field.evaluate().single;
+      expect(node.label.split('\n').first, 'Observação');
+      expect(node.value, typed);
+      expect(
+        find.semantics.byPredicate(
+          (node) => node.label.split('\n').contains('Observação'),
+        ),
+        findsOne,
+      );
+      semantics.dispose();
+    });
+  }
 
   testWidgets('salvar vazio mostra os erros e não chama a API', (tester) async {
     await seedCatalog(tester);

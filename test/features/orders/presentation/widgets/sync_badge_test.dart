@@ -1,3 +1,4 @@
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pedidos_em_campo/app/theme/app_palette.dart';
@@ -107,5 +108,49 @@ void main() {
       tester.getSize(find.byType(SyncButton)).shortestSide,
       greaterThanOrEqualTo(44),
     );
+  });
+
+  testWidgets('badge tocável: um único nó com ação de toque, de ao menos '
+      '44 x 44, que responde ao leitor de tela', (tester) async {
+    final semantics = tester.ensureSemantics();
+    var taps = 0;
+    await pump(
+      tester,
+      SyncBadge(status: SyncStatus.conflict, onTap: () => taps++),
+    );
+
+    final tappable = find.semantics.byAction(SemanticsAction.tap);
+    expect(tappable, findsOne);
+    final node = tappable.evaluate().single;
+    expect(node.label, 'Sincronização: Conflito');
+    expect(node.rect.width, greaterThanOrEqualTo(44));
+    expect(node.rect.height, greaterThanOrEqualTo(44));
+
+    tester.semantics.tap(tappable);
+    expect(taps, 1);
+    semantics.dispose();
+  });
+
+  testWidgets('botão de sincronizar: com pendência, diz "Sincronizando…" '
+      'durante o envio', (tester) async {
+    final semantics = tester.ensureSemantics();
+    Future<void> button({required bool syncing}) => pump(
+      tester,
+      SyncButton(pending: 2, syncing: syncing, onPressed: () {}),
+    );
+
+    await button(syncing: true);
+    expect(
+      tester.getSemantics(find.byType(SyncButton)),
+      isSemantics(label: 'Sincronizando…', isButton: true, hasTapAction: true),
+    );
+    expect(find.byTooltip('Sincronizando…'), findsOneWidget);
+
+    await button(syncing: false);
+    expect(
+      tester.getSemantics(find.byType(SyncButton)),
+      isSemantics(label: 'Sincronizar agora, 2 pedidos pendentes'),
+    );
+    semantics.dispose();
   });
 }

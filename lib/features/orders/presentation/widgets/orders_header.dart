@@ -211,7 +211,12 @@ class _FilterChip extends StatelessWidget {
     return Semantics(
       button: true,
       selected: selected,
-      label: count == null ? label : '$label, $count pedidos',
+      label: switch (count) {
+        null => label,
+        1 => '$label, 1 pedido',
+        _ => '$label, $count pedidos',
+      },
+      onTap: onTap,
       excludeSemantics: true,
       child: Material(
         color: selected ? onPrimary : Colors.transparent,

@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pedidos_em_campo/core/network/api_exception.dart';
+import 'package:pedidos_em_campo/features/auth/presentation/api_key_problem_notifier.dart';
 import 'package:pedidos_em_campo/features/orders/domain/order_failures.dart';
 import 'package:pedidos_em_campo/features/orders/presentation/order_error_messages.dart';
 
@@ -124,6 +125,26 @@ void main() {
         generic,
       );
       expect(orderErrorMessage(StateError('x')), generic);
+    });
+  });
+
+  group('catalogErrorMessage', () {
+    test('401 diz que a chave da API é inválida ou venceu, não que a sessão '
+        'expirou', () {
+      expect(
+        catalogErrorMessage(_http(401)),
+        'Chave da API inválida ou vencida. $apiKeyProblemHint',
+      );
+    });
+
+    test('os outros erros têm a mesma mensagem dos pedidos', () {
+      for (final error in [
+        _http(429),
+        _http(500),
+        const ApiException(kind: ApiErrorKind.network),
+      ]) {
+        expect(catalogErrorMessage(error), orderErrorMessage(error));
+      }
     });
   });
 

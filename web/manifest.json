@@ -1,11 +1,11 @@
 {
-    "name": "pedidos_em_campo",
-    "short_name": "pedidos_em_campo",
+    "name": "Pedidos em Campo",
+    "short_name": "Pedidos",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#FFFFFF",
+    "theme_color": "#24216E",
+    "description": "Pedidos de venda para vendedores em campo, com ou sem internet.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
